@@ -1,12 +1,18 @@
-# HTTP mocking for developers and coding agents
+# Mock APIs in one command
 
-stubd is a local HTTP mocking framework. Define responses from your terminal, in your tests or through a coding agent. Your app makes real HTTP requests, and you control what comes back.
+stubd gives your app a local HTTP endpoint. You control what comes back. Change responses on the fly from your terminal, in your tests or through a coding agent.
+
+```sh
+npx stubd get :2222/stock --text available
+```
+
+Now [point your app](/guides/endpoint) at `http://127.0.0.1:2222/stock`. Every `GET` returns `available` until you change the response or stop the server.
 
 ![A client sends GET /stock to stubd and gets 200 OK with the body available.](/request.svg)
 
-## Try it
+## Next steps
 
-- [CLI quickstart](/quickstart) — Mock an endpoint and change its response with two commands.
+- [CLI quickstart](/quickstart) — Check the response, change it to `sold-out` and stop the server.
 - [Connect a coding agent](/guides/agents) — Give your agent the same controls over MCP.
 - [Write a test](/guides/javascript) — Start a server that closes when your test ends. There's also an [Effect SDK](/guides/effect).
 
