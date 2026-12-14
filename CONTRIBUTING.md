@@ -26,11 +26,17 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
    port may be zero. Registered ports are branded and always positive.
 2. **runtime** uses the Effect HTTP server interface. Each listener owns an
    immutable route map in a Ref. Session.layer serializes listener changes
-   through a SynchronizedRef and closes a child scope per stopped port.
+   with one semaphore. Waiting for ownership and binding remain interruptible.
+   Publishing an acquired listener and retiring a stopped one are protected
+   from interruption. A child scope owns each listener. Port zero has no stable
+   key until bind completes, and ownership outlives the creating RPC.
 3. **platform-bun** and **platform-node** implement Transport and the local IPC
-   adapters. Separate tsconfigs keep platform globals out of portable packages.
+   adapters. **platform-posix** owns detached processes and socket discovery.
+   Separate tsconfigs keep platform globals out of portable packages.
 4. **stubd** provides scoped Effect and async disposable APIs. The CLI app
-   adapts Effect CLI and MCP to a shared Effect RPC client. Clients probe the
+   adapts Effect CLI and MCP Toolkit to the DaemonClient service. The MCP
+   boundary supplies JSON schemas and decodes inside handlers so malformed
+   calls receive the same structured diagnostics as CLI requests. Clients probe the
    socket before launching a detached daemon. They never retry an ambiguous
    registration because a second port-zero request allocates another server.
 
@@ -38,3 +44,13 @@ Add behavior to the shared HTTP contract first. Exercise invalid input and
 ownership independently, then run the process journeys. The discovery journey
 executes the CLI examples returned by describe without an LLM. See AGENTS.md
 for the pinned read-only Effect reference.
+
+## Failure and time testing
+
+Use tests/contracts/effect.ts for scoped tests with injectable layers.
+Use Deferred and Fiber for lifecycle ordering and TestClock for deadlines.
+Use the real process journeys for signals, IPC, recovery and installation.
+STUBD_REQUEST_MS defaults to 5000 per RPC and STUBD_IDLE_MS defaults to 500
+between idle checks. Both accept integer milliseconds from 1 through 60000.
+The daemon needs two idle checks before shutdown. A timeout never replays a
+command. Inspect structured diagnostics without echoing response bodies.

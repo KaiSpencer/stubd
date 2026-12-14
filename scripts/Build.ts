@@ -31,6 +31,7 @@ run([
   "build",
   ...sdk,
   "packages/core/src/Model.ts",
+  "packages/core/src/Errors.ts",
   "--target=node",
   "--packages",
   "external",
@@ -39,7 +40,12 @@ run([
   "dist/decl",
 ]);
 // Preserve the relative imports Bun emits between the SDK and its schema types.
-for (const file of ["stubd/src/index", "stubd/src/effect", "core/src/Model"]) {
+for (const file of [
+  "stubd/src/index",
+  "stubd/src/effect",
+  "core/src/Model",
+  "core/src/Errors",
+]) {
   const dest = out + "/types/" + file + ".d.ts";
   await Bun.write(dest, Bun.file("dist/decl/" + file + ".d.ts"));
 }

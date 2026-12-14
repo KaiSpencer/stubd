@@ -13,3 +13,20 @@ Keep runtime and core platform independent. Define validation, results and
 errors once with Effect Schema. Keep runPromise at process and Promise SDK
 boundaries. Exercise real HTTP via tests/contracts and process boundaries via
 tests/journeys. Run `bun run verify` before handing back changes.
+
+## Effect conventions
+
+- Prefer named Effect.fn for service operations and fnUntraced on hot paths.
+  Use Effect.gen for inline programs. Use Context.Service and Layer for injected
+  behavior, Config for settings and the platform runMain at process entry.
+- Decode whole external inputs with Schema. Brand validated values at boundaries.
+  Model results with TaggedStruct and expected failures with TaggedError.
+  Keep defects and interruption separate from recoverable errors.
+- Check emitted JSON Schema against decoding. Effect 4.2.1 omits regular
+  expressions by default. Keep field diagnostics free of supplied values.
+- Preserve interruption while waiting for a permit or binding. Mask the
+  transition that commits ownership or retires a scope. Never replay an RPC
+  after an ambiguous timeout.
+- Test timing with TestClock and ordering with Deferred. Include cancellation
+  during acquisition and finalization. Use Bun tests and the scoped testEffect
+  helper. Verify discovery, errors and cleanup through real process journeys.

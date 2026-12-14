@@ -1,30 +1,24 @@
 #!/usr/bin/env bun
-import { Cause, Schema, Console, Effect, Exit } from "effect";
-import { Argument, Command, Flag, CliError, CliOutput } from "effect/cli";
+import { Config, Console, Effect } from "effect";
+import { Argument, Command, Flag, CliOutput } from "effect/cli";
 import {
   decodeGet,
-  diagnostic,
-  Failure,
   stopTarget,
   target,
   type Registration,
   type Disposal,
 } from "@stubd/core";
-import { services } from "#platform";
+import { services, runMain } from "#platform";
 import { version } from "../package.json";
-import { client, daemon } from "./Daemon";
+import { DaemonClient } from "./DaemonClient";
+import { classify } from "./Failures";
+import { daemon } from "./Daemon";
 import { mcp, tools } from "./Mcp";
 
-class InvalidCommand extends Schema.TaggedError<InvalidCommand>()(
-  "InvalidCommand",
-  {
-    code: Schema.tag("INVALID_COMMAND"),
-    message: Schema.String,
-    suggestion: Schema.tag("Run stubd --help"),
-  },
-) {}
 const session = Flag.String("session").pipe(
-  Flag.withDefault(process.env["STUBD_SESSION"] ?? "default"),
+  Flag.withFallbackConfig(
+    Config.String("STUBD_SESSION").pipe(Config.withDefault("default")),
+  ),
 );
 const format = Flag.ChoiceWithValue("format", [
   ["text", "text"],
@@ -50,8 +44,9 @@ const get = Command.make(
         ...(yield* target(o.address)),
         text: o.text,
       });
-      yield* print(yield* client(o.session).get(rule), o.format);
-    }),
+      const client = yield* DaemonClient;
+      yield* print(yield* client.get(rule), o.format);
+    }).pipe(Effect.provide(DaemonClient.layer(o.session))),
 ).pipe(
   Command.withDescription(
     "Serve text on :port/path. Use :0 for an ephemeral port.",
@@ -62,9 +57,10 @@ const stop = Command.make(
   { address: Argument.String("target"), session, format },
   (o) =>
     Effect.gen(function* () {
-      const { port } = yield* stopTarget(o.address);
-      yield* print(yield* client(o.session).stop(port), o.format);
-    }),
+      const rule = yield* stopTarget(o.address);
+      const client = yield* DaemonClient;
+      yield* print(yield* client.stop(rule), o.format);
+    }).pipe(Effect.provide(DaemonClient.layer(o.session))),
 ).pipe(Command.withDescription("Release a listener by :port"));
 const root = Command.make("stubd").pipe(
   Command.withSubcommands([
@@ -84,7 +80,9 @@ const root = Command.make("stubd").pipe(
         }),
       ),
     ),
-    Command.make("mcp", { session }, (o) => mcp(o.session)),
+    Command.make("mcp", { session }, (o) =>
+      mcp.pipe(Effect.provide(DaemonClient.layer(o.session))),
+    ),
   ]),
 );
 const args = process.argv.slice(2);
@@ -102,21 +100,18 @@ const program: Effect.Effect<void, unknown> =
           json ? { present: () => Effect.void } : CliOutput.defaultPresenter,
         ),
       );
-const exit = await Effect.runPromiseExit(program);
-if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
-  const cause = Cause.squash(exit.cause);
-  if (cause instanceof CliError.ShowHelp && cause.errors.length === 0)
-    process.exit(0);
-  const err = Schema.is(Failure)(cause)
-    ? diagnostic(cause)
-    : new InvalidCommand({
-        message:
-          cause instanceof CliError.ShowHelp
-            ? cause.errors.map((e) => e.message).join("\n")
-            : String(cause),
-      });
-  if (json) console.log(JSON.stringify(err));
-  else if (Schema.is(Failure)(cause) || args[0] === "_daemon")
-    console.error(err.message, err.suggestion);
-  process.exitCode = 2;
-}
+runMain(
+  program.pipe(
+    Effect.catchCause((cause) =>
+      Effect.gen(function* () {
+        const error = classify(cause);
+        if (!error) return;
+        process.exitCode = error._tag === "InternalError" ? 1 : 2;
+        if (json) yield* Console.log(JSON.stringify(error));
+        else if (error._tag !== "InvalidCommand")
+          yield* Console.error(error.message, error.suggestion);
+      }),
+    ),
+  ),
+  { disableErrorReporting: true },
+);

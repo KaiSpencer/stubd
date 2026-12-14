@@ -1,63 +1,66 @@
-import { Effect, FileSystem, Layer, Schema } from "effect";
-import { McpServer, McpProtocol } from "effect/ai";
+import { Context, Effect, Layer, Schema } from "effect";
+import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
 import {
+  Diagnostic,
   diagnostic,
-  type Failure,
-  type Registration,
-  type Disposal,
   operations,
   decodeGet,
   decodeStop,
 } from "@stubd/core";
-import { client } from "./Daemon";
+import { DaemonClient } from "./DaemonClient";
 import { version } from "../package.json";
 
-const describe = (schema: Schema.Top) => ({
-  ...Schema.toJsonSchemaDocument(schema).schema,
-  type: "object" as const,
-  additionalProperties: false,
-});
-export const tools = Object.entries(operations).map(([name, op]) => ({
-  name,
-  description: op.description,
-  inputSchema: describe(op.payload),
-  outputSchema: describe(op.success),
+// Give the toolkit the external JSON Schema. Decode inside each handler so
+// invalid arguments get the same redacted diagnostic as the CLI.
+const input = (schema: Schema.Top) =>
+  Schema.toJsonSchemaDocument(schema, { onExcessProperty: "error" }).schema;
+const toolkit = Toolkit.make(
+  Tool.dynamic("get", {
+    description: operations.get.description,
+    parameters: input(operations.get.payload),
+    success: operations.get.success,
+    failure: Diagnostic,
+  }).annotate(Tool.OpenWorld, false),
+  Tool.dynamic("stop", {
+    description: operations.stop.description,
+    parameters: input(operations.stop.payload),
+    success: operations.stop.success,
+    failure: Diagnostic,
+  })
+    .annotate(Tool.OpenWorld, false)
+    .annotate(Tool.Idempotent, true),
+);
+export const tools = Object.values(toolkit.tools).map((tool) => ({
+  annotations: {
+    readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
+    destructiveHint: Context.get(tool.annotations, Tool.Destructive),
+    idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
+    openWorldHint: Context.get(tool.annotations, Tool.OpenWorld),
+  },
+  name: tool.name,
+  description: Tool.getDescription(tool),
+  inputSchema: input(operations[tool.name].payload),
+  outputSchema: Schema.toJsonSchemaDocument(tool.successSchema, {
+    onExcessProperty: "ignore",
+  }).schema,
 }));
-
-export const mcp = Effect.fn("Mcp.run")(function* (session: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const remote = client(session);
-  const registrations = McpServer.toolSource({
-    list: Effect.succeed(tools),
-    owns: (name) => Object.hasOwn(operations, name),
-    call: (name, args) => {
-      const run: Effect.Effect<
-        Registration | Disposal,
-        Failure,
-        FileSystem.FileSystem
-      > =
-        name === "get"
-          ? decodeGet(args).pipe(Effect.flatMap(remote.get))
-          : decodeStop(args).pipe(
-              Effect.flatMap(({ port }) => remote.stop(port)),
-            );
-      return run.pipe(
-        Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.match({
-          onSuccess: (result) => ({
-            content: [{ type: "text" as const, text: JSON.stringify(result) }],
-            structuredContent: result,
-          }),
-          onFailure: (e) => ({
-            isError: true,
-            content: [
-              { type: "text" as const, text: JSON.stringify(diagnostic(e)) },
-            ],
-          }),
-        }),
-      );
-    },
+export const mcp = Effect.gen(function* () {
+  const remote = yield* DaemonClient;
+  const handlers = toolkit.toLayer({
+    get: (args) =>
+      decodeGet(args).pipe(
+        Effect.flatMap(remote.get),
+        Effect.mapError(diagnostic),
+      ),
+    stop: (args) =>
+      decodeStop(args).pipe(
+        Effect.flatMap(remote.stop),
+        Effect.mapError(diagnostic),
+      ),
   });
+  const registrations = McpServer.toolkit(toolkit).pipe(
+    Layer.provide(handlers),
+  );
   return yield* McpServer.layerStdio({
     name: "stubd",
     version,

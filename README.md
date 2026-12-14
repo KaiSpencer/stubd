@@ -24,15 +24,17 @@ Every request for port zero allocates another listener.
 ```
 
 Reapplying a rule gives `unchanged` or `updated`. Queries are ignored.
-Trailing slashes matter. Unmatched methods and paths return 404. Use
+Trailing slashes matter. Use a single leading slash because HTTP clients can collapse repeated leading slashes. Unmatched methods and paths return 404. Use
 percent-encoded paths without dot segments. Stopping a port removes every
 route on that listener. Repeating stop returns `absent`.
 
 ## Agents
 
 Run `bun run dev describe` for JSON schemas and executable argument arrays.
-Use `--format json` for one result on stdout. Failures exit 2 with a code,
-message and suggestion. Configure an MCP stdio client with command `bun`
+Use `--format json` for one result on stdout. Expected failures exit 2 with a code,
+message and suggestion. Invalid targets include field-level issues. Unexpected
+internal failures exit 1. A REQUEST_TIMEOUT means the outcome is unknown.
+Check the session before retrying a port-zero request. Configure an MCP stdio client with command `bun`
 and arguments `["/absolute/path/to/stubd/apps/cli/src/main.ts","mcp"]`.
 MCP exposes the same get and stop operations.
 

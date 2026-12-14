@@ -1,0 +1,67 @@
+import { expect } from "bun:test";
+import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Path, Port } from "../../packages/core/src";
+import { Session, Transport } from "../../packages/runtime/src";
+import { platform } from "../../packages/platform-bun/src";
+import { testEffect } from "./effect";
+
+const rule = { port: 0, path: Path.make("/"), text: "ok" } as const;
+testEffect(
+  "interruption during shutdown cannot leave a closed listener registered",
+  platform,
+  Effect.gen(function* () {
+    const transport = yield* Transport;
+    const closing = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const delayed = Layer.succeed(Transport)({
+      listen: Effect.fnUntraced(function* (port) {
+        const server = yield* transport.listen(port);
+        yield* Effect.addFinalizer(() =>
+          Effect.andThen(
+            Deferred.succeed(closing, undefined),
+            Deferred.await(release),
+          ),
+        );
+        return server;
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const s = yield* Session;
+      const { port } = yield* s.get(rule);
+      const stopping = yield* Effect.forkChild(s.stop({ port }));
+      yield* Deferred.await(closing);
+      const cancellation = yield* Effect.forkChild(Fiber.interrupt(stopping), {
+        startImmediately: true,
+      });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(cancellation);
+      expect(yield* s.empty).toBeTrue();
+      expect((yield* s.get({ ...rule, port })).action).toBe("created");
+    }).pipe(Effect.provide(Session.layer), Effect.provide(delayed));
+  }),
+);
+
+testEffect(
+  "cancelled acquisition releases its port before retry",
+  platform,
+  Effect.gen(function* () {
+    const transport = yield* Transport;
+    const bound = yield* Deferred.make<number>();
+    const paused = Layer.succeed(Transport)({
+      listen: Effect.fnUntraced(function* (port) {
+        const server = yield* transport.listen(port);
+        if (server.address._tag !== "UnixPathAddress")
+          yield* Deferred.succeed(bound, server.address.port);
+        return yield* Effect.never;
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const s = yield* Session;
+      const start = yield* Effect.forkChild(s.get(rule));
+      const port = yield* Deferred.await(bound);
+      yield* Fiber.interrupt(start);
+      expect(yield* s.empty).toBeTrue();
+      yield* transport.listen(Port.make(port));
+    }).pipe(Effect.provide(Session.layer), Effect.provide(paused));
+  }),
+);

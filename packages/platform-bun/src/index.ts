@@ -4,7 +4,7 @@ import { Transport } from "@stubd/runtime";
 import * as Server from "@effect/platform-bun/BunHttpServer";
 import * as Client from "@effect/platform-bun/BunHttpClient";
 export { layer as services } from "@effect/platform-bun/BunServices";
-export { layer as stdio } from "@effect/platform-bun/BunStdio";
+export { runMain } from "@effect/platform-bun/BunRuntime";
 
 const systemError = Schema.is(Schema.Struct({ code: Schema.String }));
 export const platform = Layer.succeed(Transport)({

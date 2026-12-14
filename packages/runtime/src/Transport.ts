@@ -6,7 +6,7 @@ export class Transport extends Context.Service<
   Transport,
   {
     readonly listen: (
-      port: typeof RequestedPort.Type,
+      port: RequestedPort,
     ) => Effect.Effect<
       HttpServer.HttpServer["Service"],
       HttpServerError.ServeError,

@@ -19,6 +19,7 @@
         "@stubd/core": "workspace:*",
         "@stubd/platform-bun": "workspace:*",
         "@stubd/platform-node": "workspace:*",
+        "@stubd/platform-posix": "workspace:*",
         "@stubd/runtime": "workspace:*",
         "effect": "catalog:",
       },
@@ -45,6 +46,14 @@
       "dependencies": {
         "@effect/platform-node": "catalog:",
         "@stubd/runtime": "workspace:*",
+        "effect": "catalog:",
+      },
+    },
+    "packages/platform-posix": {
+      "name": "@stubd/platform-posix",
+      "version": "0.1.0-dev",
+      "dependencies": {
+        "@stubd/core": "workspace:*",
         "effect": "catalog:",
       },
     },
@@ -97,6 +106,8 @@
     "@stubd/platform-bun": ["@stubd/platform-bun@workspace:packages/platform-bun"],
 
     "@stubd/platform-node": ["@stubd/platform-node@workspace:packages/platform-node"],
+
+    "@stubd/platform-posix": ["@stubd/platform-posix@workspace:packages/platform-posix"],
 
     "@stubd/runtime": ["@stubd/runtime@workspace:packages/runtime"],
 

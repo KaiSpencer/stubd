@@ -1,7 +1,9 @@
-import { Effect, Schema as S } from "effect";
+import { Effect, Schema as S, SchemaIssue } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
   Failure,
+  Issue,
+  ResponseBody,
   InvalidTarget,
   Get,
   Stop,
@@ -10,15 +12,45 @@ import {
 } from "./Model";
 export * from "./Model";
 
-export const diagnostic = (error: Failure) => ({
-  _tag: error._tag,
-  code: error.code,
-  ...("port" in error ? { port: error.port } : {}),
-  message: error.message,
-  suggestion: error.suggestion,
+export const Diagnostic = S.Struct({
+  _tag: S.String,
+  code: S.String,
+  message: S.String,
+  suggestion: S.String,
+  port: S.optionalKey(S.Int),
+  issues: S.optionalKey(S.Array(Issue)),
 });
-const invalid = () => new InvalidTarget();
-const strict = { onExcessProperty: "error" } as const;
+export const diagnostic = (error: Failure) =>
+  Diagnostic.make({
+    ...(error._tag === "InvalidTarget" ? { issues: error.issues } : {}),
+    _tag: error._tag,
+    code: error.code,
+    ...("port" in error ? { port: error.port } : {}),
+    message: error.message,
+    suggestion: error.suggestion,
+  });
+// Format paths without reflecting untrusted request values or response bodies.
+const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1({
+  leafHook: (issue) =>
+    issue._tag === "MissingKey"
+      ? "Required field"
+      : issue._tag === "UnexpectedKey"
+        ? "Unexpected field"
+        : "Invalid value",
+  checkHook: (issue) => issue.filter.annotations?.expected ?? "Invalid value",
+});
+export const invalid = (error: S.SchemaError) =>
+  new InvalidTarget({
+    issues: formatIssues(error.issue).issues.map((i) => ({
+      path: (i.path ?? []).map(String),
+      message: i.message,
+    })),
+  });
+const strict = { errors: "all", onExcessProperty: "error" } as const;
+export const decodeBody = (input: unknown) =>
+  S.decodeUnknownEffect(ResponseBody)(input, strict).pipe(
+    Effect.mapError(invalid),
+  );
 export const decodeGet = (input: unknown) =>
   S.decodeUnknownEffect(Get)(input, strict).pipe(Effect.mapError(invalid));
 export const decodeStop = (input: unknown) =>

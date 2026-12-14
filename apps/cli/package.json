@@ -9,7 +9,8 @@
     "@stubd/runtime": "workspace:*",
     "@stubd/core": "workspace:*",
     "@stubd/platform-node": "workspace:*",
-    "@stubd/platform-bun": "workspace:*"
+    "@stubd/platform-bun": "workspace:*",
+    "@stubd/platform-posix": "workspace:*"
   },
   "imports": {
     "#platform": {

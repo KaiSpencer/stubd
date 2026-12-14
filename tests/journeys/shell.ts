@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { expect } from "bun:test";
 
-export function shell() {
+export function shell(overrides: Record<string, string> = {}) {
   const session = crypto.randomUUID();
   const executable = process.env["STUBD_BIN"];
   const cmd = executable
@@ -11,6 +11,7 @@ export function shell() {
     ...process.env,
     PATH: process.env["STUBD_TEST_PATH"] ?? process.env["PATH"],
     STUBD_SESSION: session,
+    ...overrides,
   };
   const spawn = (...args: string[]) =>
     Bun.spawn([...cmd, ...args], {

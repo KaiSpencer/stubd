@@ -4,23 +4,20 @@ import { platform } from "#platform";
 
 import type {
   Registration,
-  InvalidTarget,
-  ListenFailed,
-  PortInUse,
-  ServerClosed,
+  BindError,
+  RuleError,
   Port,
+  ListenerUrl,
+  ResponseBody,
 } from "#model";
-export type { Registration } from "#model";
+export type { Registration, BindError, RuleError, StubdError } from "#model";
 
-export type BindError = InvalidTarget | ListenFailed | PortInUse;
-export type RuleError = InvalidTarget | ServerClosed;
-export type StubdError = BindError | RuleError;
 export interface Server {
   readonly port: Port;
-  readonly url: string;
+  readonly url: ListenerUrl;
   readonly get: (
     path: string,
-    response: { readonly text: string },
+    response: ResponseBody,
   ) => Effect.Effect<Registration, RuleError>;
 }
 export const Stubd: {
@@ -28,5 +25,9 @@ export const Stubd: {
     port?: number,
   ) => Effect.Effect<Server, BindError, Scope.Scope>;
 } = {
-  make: (port = 0) => makeServer(port).pipe(Effect.provide(platform)),
+  make: (port = 0) =>
+    makeServer(port).pipe(
+      Effect.provide(platform),
+      Effect.map(({ port, url, get }) => ({ port, url, get })),
+    ),
 };

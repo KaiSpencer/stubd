@@ -48,6 +48,17 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
       _tag: "InvalidTarget",
       code: "INVALID_TARGET",
     });
+    const malformed = await call("get", {
+      port: 65536,
+      path: "//hello",
+      extra: "sensitive payload",
+    });
+    expect(malformed.isError).toBeTrue();
+    expect(malformed.content[0].text).not.toContain("sensitive payload");
+    const issues = JSON.parse(malformed.content[0].text).issues;
+    expect(issues.map((i: { path: string[] }) => i.path[0])).toEqual(
+      expect.arrayContaining(["port", "path", "text", "extra"]),
+    );
     await contract(async (path, text) => {
       const reply = await call("get", { port, path, text });
       const result = reply.structuredContent;

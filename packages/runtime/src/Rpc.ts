@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { RpcClient, RpcSerialization, RpcServer } from "effect/rpc";
 import { Api } from "@stubd/core";
-import { Session } from "./index";
+import { Session } from "./Session";
 
 export const host = Effect.gen(function* () {
   const session = yield* Session;

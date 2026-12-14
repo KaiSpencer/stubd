@@ -111,3 +111,22 @@ test("an agent can use only describe examples to allocate, probe and clean up", 
     await stop(result.port);
   }
 }, 15000);
+
+test("JSON failures preserve issue paths, reject ambiguous URLs and omit payloads", async () => {
+  const cli = shell();
+  const result = await cli.invoke(
+    2,
+    "get",
+    ":0//hello",
+    "--text",
+    "sensitive payload",
+    "--format",
+    "json",
+  );
+  expect(result.issues[0].path).toEqual(["path"]);
+  expect(JSON.stringify(result)).not.toContain("sensitive payload");
+  const invalid = shell({ STUBD_REQUEST_MS: "-1" });
+  expect(
+    (await invalid.invoke(2, "stop", ":2222", "--format", "json")).code,
+  ).toBe("INVALID_CONFIGURATION");
+});

@@ -3,7 +3,9 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   change,
   decodeGet,
-  InvalidTarget,
+  invalid,
+  decodeBody,
+  ListenerUrl,
   ListenFailed,
   Port,
   PortInUse,
@@ -11,6 +13,7 @@ import {
   RequestedPort,
   ServerClosed,
   type Path,
+  type ResponseBody,
 } from "@stubd/core";
 import { Transport } from "./Transport";
 
@@ -20,7 +23,7 @@ const occupied = Schema.is(
 export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
   const input = yield* Schema.decodeUnknownEffect(RequestedPort)(
     requested,
-  ).pipe(Effect.mapError(() => new InvalidTarget()));
+  ).pipe(Effect.mapError(invalid));
   const { listen } = yield* Transport;
   const server = yield* listen(input).pipe(
     Effect.mapError((e) =>
@@ -34,7 +37,7 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
   const port = yield* Schema.decodeUnknownEffect(Port)(
     server.address.port,
   ).pipe(Effect.mapError(() => new ListenFailed({ port: input })));
-  const url = `http://127.0.0.1:${port}`;
+  const url = ListenerUrl.make(`http://127.0.0.1:${port}`);
   const routes = yield* Ref.make(Option.some(HashMap.empty<string, string>()));
   yield* Effect.addFinalizer(() => Ref.set(routes, Option.none()));
   yield* server.serve(
@@ -61,7 +64,13 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
         text,
       );
       return [
-        Option.some(Registration.make({ port, url: url + path, action })),
+        Option.some(
+          Registration.make({
+            port,
+            url: ListenerUrl.make(url + path),
+            action,
+          }),
+        ),
         Option.some(HashMap.set(state.value, path, text)),
       ] as const;
     });
@@ -70,9 +79,10 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
   });
   const get = Effect.fn("Server.get")(function* (
     path: string,
-    response: { readonly text: string },
+    response: ResponseBody,
   ) {
-    const rule = yield* decodeGet({ port, path, text: response.text });
+    const body = yield* decodeBody(response);
+    const rule = yield* decodeGet({ port, path, ...body });
     return yield* register(rule.path, rule.text);
   });
   return { port, url, get, register };

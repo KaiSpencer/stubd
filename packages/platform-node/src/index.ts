@@ -4,7 +4,7 @@ import { Transport } from "@stubd/runtime";
 import * as Server from "@effect/platform-node/NodeHttpServer";
 import * as Client from "@effect/platform-node/NodeHttpClient";
 export { layer as services } from "@effect/platform-node/NodeServices";
-export { layer as stdio } from "@effect/platform-node/NodeStdio";
+export { runMain } from "@effect/platform-node/NodeRuntime";
 
 export const platform = Layer.succeed(Transport)({
   listen: (port) =>

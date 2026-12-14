@@ -1,20 +1,53 @@
 import { expect, test } from "bun:test";
+import { dirname, resolve, sep } from "node:path";
 
-test("portable packages import only their own modules, Effect and declared lower layers", async () => {
-  const ts = new Bun.Transpiler({ loader: "ts" });
-  for (const name of ["core", "runtime"]) {
-    const root = "packages/" + name + "/src";
-    for await (const file of new Bun.Glob("**/*.ts").scan(root)) {
-      const source = await Bun.file(root + "/" + file).text();
-      for (const { path } of ts.scanImports(source)) {
-        expect(
-          path.startsWith("./") ||
-            path === "effect" ||
-            path.startsWith("effect/") ||
-            (name === "runtime" && path === "@stubd/core"),
-          file + " imports " + path,
-        ).toBeTrue();
+const layers: Record<string, readonly string[]> = {
+  "packages/core": [],
+  "packages/runtime": ["@stubd/core"],
+  "packages/platform-posix": ["@stubd/core", "node:net", "node:child_process"],
+  "packages/platform-bun": ["@stubd/runtime", "@effect/platform-bun"],
+  "packages/platform-node": [
+    "@stubd/runtime",
+    "@effect/platform-node",
+    "node:http",
+  ],
+  "packages/stubd": ["@stubd/runtime", "#model", "#platform"],
+  "apps/cli": [
+    "@stubd/core",
+    "@stubd/runtime",
+    "@stubd/platform-posix",
+    "#platform",
+    "../package.json",
+  ],
+};
+const ts = new Bun.Transpiler({ loader: "ts" });
+for (const [directory, dependencies] of Object.entries(layers)) {
+  test(
+    directory + " respects dependency direction and runtime boundaries",
+    async () => {
+      const root = resolve(directory, "src");
+      const allowed = ["effect", ...dependencies];
+      for await (const file of new Bun.Glob("**/*.ts").scan(root)) {
+        const source = await Bun.file(resolve(root, file)).text();
+        for (const { path } of ts.scanImports(source.replace(/^#!.*\n/, ""))) {
+          const local =
+            path.startsWith(".") &&
+            resolve(root, dirname(file), path).startsWith(root + sep);
+          expect(
+            local ||
+              allowed.some((pkg) => path === pkg || path.startsWith(pkg + "/")),
+            file + " imports " + path,
+          ).toBeTrue();
+        }
+        if (directory !== "packages/stubd" && directory !== "apps/cli")
+          expect(source, file).not.toMatch(
+            /\bEffect\.run(?:Promise|Sync|Fork)/,
+          );
+        if (directory === "apps/cli" && file !== "main.ts")
+          expect(source, file).not.toMatch(
+            /\bprocess\.|\bEffect\.run(?:Promise|Sync|Fork)/,
+          );
       }
-    }
-  }
-});
+    },
+  );
+}
