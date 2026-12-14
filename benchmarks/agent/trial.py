@@ -2,7 +2,6 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import signal
 import socket
@@ -11,6 +10,7 @@ import tempfile
 import time
 import urllib.request
 import uuid
+from pathlib import Path
 
 CLI = [shutil.which("bun"), str(Path("apps/cli/src/main.ts").resolve())]
 MODEL = "local/benchmark"
@@ -46,15 +46,15 @@ def trial():
         port = sock.getsockname()[1]
         sock.close()
         session = str(uuid.uuid4())
-        env = dict(
-            HOME=home,
-            PATH=os.environ["PATH"],
-            STUBD_SESSION=session,
-            STUBD_IDLE_MS="60000",
-            OPENCODE_DISABLE_MODELS_FETCH="1",
-            OPENCODE_DISABLE_AUTOUPDATE="1",
-            OPENCODE_DISABLE_DEFAULT_PLUGINS="1",
-        )
+        env = {
+            "HOME": home,
+            "PATH": os.environ["PATH"],
+            "STUBD_SESSION": session,
+            "STUBD_IDLE_MS": "60000",
+            "OPENCODE_DISABLE_MODELS_FETCH": "1",
+            "OPENCODE_DISABLE_AUTOUPDATE": "1",
+            "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
+        }
         Path(home, "opencode.json").write_text(json.dumps(CONFIG))
         daemon = subprocess.Popen([*CLI, "_daemon", session], env=env, cwd=home)
         try:

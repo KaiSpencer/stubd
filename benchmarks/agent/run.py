@@ -2,11 +2,12 @@
 
 import json
 import os
-from pathlib import Path
 import statistics
 import subprocess
 import time
 import urllib.request
+from pathlib import Path
+
 from trial import trial
 
 base = "http://127.0.0.1:8080"

@@ -1,8 +1,6 @@
 name: Agent benchmark
 on:
   workflow_dispatch:
-  push:
-    branches: [t3/agent-evals-in-ci]
 
 permissions:
   contents: read
@@ -58,3 +56,25 @@ jobs:
           name: ${{ matrix.model }}-${{ runner.arch }}
           path: result.json
           retention-days: 7
+
+  compare:
+    if: always() && !cancelled()
+    needs: benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: results
+      - name: Compare completed trials
+        run: |
+          {
+            echo '### OpenCode registration and HTTP verification'
+            echo '| Model | CPU | Passed | Median (s) | Prompt tok/s | Output tok/s | Download (s) | Start / restart (s) | Server peak MiB |'
+            echo '|---|---|---:|---:|---:|---:|---:|---:|---:|'
+            jq -rs 'sort_by(.model, .arch)[] |
+              [.model, .arch, "\(.passes)/\(.trials | length)", .median_s,
+               (.timings.prompt_per_second | round), (.timings.predicted_per_second | round),
+               .download_s, "\(.first_start_s) / \(.restart_s)", .peak_server_mib] |
+              "| " + (map(tostring) | join(" | ")) + " |"' results/*/result.json
+          } >> "$GITHUB_STEP_SUMMARY"
