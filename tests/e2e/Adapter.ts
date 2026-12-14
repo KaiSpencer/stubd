@@ -40,8 +40,9 @@ const sdk = Effect.fn("Driver.sdk")(function* (target: "js" | "effect") {
   const stop = Scope.close(scope, Exit.void);
   yield* Effect.addFinalizer(() => stop);
   if (target === "js") {
-    const { stub }: typeof import("../../packages/stubd/src") =
-      yield* Effect.promise(() => import(entry("stubd")));
+    const { stub } = yield* Effect.promise<
+      typeof import("../../packages/stubd/src")
+    >(() => import(entry("stubd")));
     const server = yield* Effect.acquireRelease(
       Effect.promise(() => stub()),
       (s) => Effect.promise(() => s.close()),
@@ -52,8 +53,9 @@ const sdk = Effect.fn("Driver.sdk")(function* (target: "js" | "effect") {
       stop: () => stop,
     };
   }
-  const { Stubd }: typeof import("../../packages/stubd/src/effect") =
-    yield* Effect.promise(() => import(entry("stubd/effect")));
+  const { Stubd } = yield* Effect.promise<
+    typeof import("../../packages/stubd/src/effect")
+  >(() => import(entry("stubd/effect")));
   const server = yield* Stubd.make().pipe(Scope.provide(scope));
   return {
     get: (path: string, text: string) => server.get(path, { text }),
@@ -96,19 +98,17 @@ const processDriver = Effect.fn("Driver.process")(function* (
       if (port) strictEqual(result.port, port);
       port = result.port;
       return result;
-    }).pipe(gate.withPermit);
+    }).pipe((operation) => gate.withPermit(operation));
   const stop = () =>
     Effect.promise(async () => {
       if (!port)
         throw new Error("Register a route before stopping its listener");
-      const result = disposal(
-        client
-          ? toolSuccess(await client.call("stop", { port }))
-          : await cli.stop(port),
-      );
+      const result = client
+        ? disposal(toolSuccess(await client.call("stop", { port })))
+        : await cli.stop(port);
       strictEqual(result.port, port);
       strictEqual(result.action, "stopped");
-    }).pipe(gate.withPermit);
+    }).pipe((operation) => gate.withPermit(operation));
   return { get, stop };
 });
 

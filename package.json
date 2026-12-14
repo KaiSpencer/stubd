@@ -16,13 +16,17 @@
     }
   },
   "devDependencies": {
+    "@effect/tsgo": "0.74.1",
     "@types/bun": "1.4.5",
-    "typescript": "7.0.2",
     "@types/node": "24",
     "effect": "catalog:",
-    "fast-check": "4"
+    "fast-check": "4",
+    "stubd": "workspace:*",
+    "typescript": "7.0.2"
   },
   "scripts": {
+    "check:effect": "effect-tsgo tsc -p tsconfig.json",
+    "setup:editor": "effect-tsgo patch --typescript",
     "dev": "bun apps/cli/src/main.ts",
     "verify": "bun scripts/Verify.ts",
     "verify:changed": "bun scripts/Verify.ts --changed",

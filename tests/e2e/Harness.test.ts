@@ -52,7 +52,7 @@ testEffect(
         }),
       );
       yield* Deferred.succeed(ready, undefined);
-      yield* Effect.never;
+      return yield* Effect.never;
     });
     const fiber = yield* Effect.forkChild(
       deadline(program, 50).pipe(Effect.flip),

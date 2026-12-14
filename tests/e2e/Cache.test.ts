@@ -24,7 +24,8 @@ test("eviction keeps active readers and limits each artifact kind independently"
       return dir;
     };
     const old = add("a", "stubd");
-    const release = pin(old)!;
+    const release = pin(old);
+    if (!release) throw new Error("Could not pin artifact");
     const fresh = add("b", "stubd");
     const sdk = add("c", "node_modules/stubd/package.json");
     utimesSync(old, 1, 1);

@@ -1,12 +1,13 @@
+import { failure, registration } from "../e2e/Protocol";
 import { test, expect } from "bun:test";
 import { connect, createServer, type Socket } from "node:net";
 import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { once } from "node:events";
 import { ownDaemon } from "./daemon";
 import { closed } from "../contracts/http";
-import { shell } from "./shell";
+import { shell, socketDir } from "./shell";
 
-const dir = "/tmp/stubd-" + process.getuid!();
+const dir = socketDir;
 const pathFor = (session: string) => dir + "/v1-" + session + ".sock";
 test("SIGTERM runs daemon scope finalizers", async () => {
   const cli = shell();
@@ -37,14 +38,8 @@ test("a silent peer times out with unknown outcome and no replay", async () => {
   server.listen(pathFor(cli.session));
   await once(server, "listening");
   try {
-    const result = await cli.invoke(
-      2,
-      "get",
-      ":0/x",
-      "--text",
-      "ok",
-      "--format",
-      "json",
+    const result = failure(
+      await cli.invoke(2, "get", ":0/x", "--text", "ok", "--format", "json"),
     );
     expect(result.code).toBe("REQUEST_TIMEOUT");
     expect(result.message).toContain("unknown");
@@ -68,14 +63,8 @@ test("a dropped reply cannot be classified as a failed connection or retried", a
   server.listen(pathFor(cli.session));
   await once(server, "listening");
   try {
-    const result = await cli.invoke(
-      2,
-      "get",
-      ":0/x",
-      "--text",
-      "ok",
-      "--format",
-      "json",
+    const result = failure(
+      await cli.invoke(2, "get", ":0/x", "--text", "ok", "--format", "json"),
     );
     expect(calls).toBe(1);
     expect(result.code).toBe("OUTCOME_UNKNOWN");
@@ -120,7 +109,7 @@ test("session cleanup releases a listener even if the caller lost the reply", as
       "--format",
       "json",
     );
-    url = JSON.parse(raw.out).url;
+    url = registration(JSON.parse(raw.out)).url;
     expect(await (await fetch(url)).text()).toBe("ok");
     // Never pass a port to the finalizer.
   }

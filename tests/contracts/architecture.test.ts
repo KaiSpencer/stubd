@@ -40,8 +40,6 @@ for (const [directory, dependencies] of Object.entries(layers)) {
             file + " imports " + path,
           ).toBeTrue();
         }
-        if (directory === "packages/core" || directory === "packages/runtime")
-          expect(source, file).not.toMatch(/\b(?:Bun|process)\./);
         if (
           directory === "apps/cli" &&
           (file === "main.ts" || file === "Mcp.ts")
@@ -53,14 +51,6 @@ for (const [directory, dependencies] of Object.entries(layers)) {
           ).toContain("./Operations");
           expect(source, file).not.toMatch(/\bdecode(?:Get|Stop)\b/);
         }
-        if (directory !== "packages/stubd" && directory !== "apps/cli")
-          expect(source, file).not.toMatch(
-            /\bEffect\.run(?:Promise|Sync|Fork)/,
-          );
-        if (directory === "apps/cli" && file !== "main.ts")
-          expect(source, file).not.toMatch(
-            /\bprocess\.|\bEffect\.run(?:Promise|Sync|Fork)/,
-          );
       }
     },
   );
@@ -104,7 +94,70 @@ test("the engine bundles for browsers without the control plane or platform adap
     target: "browser",
     throw: false,
   });
-  expect(result.success, result.logs.join("\n")).toBeTrue();
+  expect(
+    result.success,
+    result.logs.map((log) => log.message).join("\n"),
+  ).toBeTrue();
   for (const output of result.outputs)
     expect(ts.scanImports(await output.text())).toEqual([]);
+});
+
+// Exercise the actual config, including file globs, without writing bad source.
+test("lint rejects platform leaks and unchecked operations in the engine", () => {
+  const lint = (file: string, source: string) => {
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        "lint",
+        "--stdin",
+        "--stdin-filename",
+        file,
+        "--format=unix",
+      ],
+      { stdin: Buffer.from(source) },
+    );
+    return {
+      code: result.exitCode,
+      report: result.stdout.toString() + result.stderr.toString(),
+    };
+  };
+  const engine = "packages/core/src/Engine.ts";
+  const bad = lint(
+    engine,
+    `
+    import type { Session } from "./Model.js";
+    export async function load(session: Session): Promise<void> {
+      await Promise.resolve(session);
+      setTimeout(callback, Date.now());
+      Effect.runPromise(program);
+      Effect.fn(function* () {});
+      Schema.decodeUnknownSync(input);
+      Ref.makeUnsafe(0);
+      model.make(input, { disableChecks: true });
+    }
+  `,
+  );
+  expect(bad.code).toBe(1);
+  for (const reason of [
+    "independent of RPC",
+    "Return Effect",
+    "yield*",
+    "setTimeout",
+    "Clock.currentTimeMillis",
+    "Run Effect only",
+    "Name Effect.fn",
+    "decodeUnknownEffect",
+    "checked Effect API",
+    "Schema validation",
+  ])
+    expect(bad.report).toContain(reason);
+
+  const run = "export const result = Effect.runPromise(program);";
+  for (const file of ["packages/stubd/src/index.ts", "apps/cli/src/main.ts"]) {
+    const allowed = lint(file, run);
+    expect(allowed.code, allowed.report).toBe(0);
+  }
+  expect(lint("packages/stubd/src/effect.ts", run).report).toContain(
+    "Run Effect only",
+  );
 });
