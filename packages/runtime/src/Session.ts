@@ -13,7 +13,7 @@ import {
 import {
   Disposal,
   type Get,
-  type Rule,
+  type RuleData,
   exactGet,
   type Port,
   type Registration,
@@ -54,7 +54,7 @@ export class Session extends Context.Service<
           ),
         );
 
-      const open = (port: Get["port"], rule: Rule) =>
+      const open = (port: Get["port"], rule: RuleData) =>
         Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
             const scope = yield* Scope.fork(parent);

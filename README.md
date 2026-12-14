@@ -60,6 +60,25 @@ const route = await api.get("/hello", { text: "hello" })
 console.log(await (await fetch(route.url)).text())
 ```
 
+For reusable rules, build a description before opening a listener. The same
+rule can be registered on multiple servers. Both SDKs accept `api.use(rule)`.
+
+```ts
+import { Http, Response as Reply, Rule, stub } from "stubd"
+
+const health = Http.get("/health").pipe(Rule.respond(Reply.text("ok")))
+const saved = JSON.stringify(Rule.encode(health))
+
+await using api = await stub()
+const route = await api.use(Rule.decode(JSON.parse(saved)))
+console.log(await (await fetch(route.url)).text()) // ok
+```
+
+`Reply.text` describes a response. The alias leaves the native Fetch
+`Response` name available. Constructors and `Rule.decode` validate synchronously
+and throw on invalid input. The JSON representation may change during development.
+The CLI and MCP retain their existing `get` arguments.
+
 ```ts
 import { Effect } from "effect"
 import { Stubd } from "stubd/effect"

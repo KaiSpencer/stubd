@@ -1,6 +1,8 @@
+import { webAdapter as intercept } from "../../packages/platform-web/src";
 import { expect, test } from "bun:test";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Equal, Layer, Schema } from "effect";
 import fc from "fast-check";
+import { stub, Http, Rule, Response as Reply } from "../../packages/stubd/src";
 import * as Engine from "../../packages/core/src/Engine";
 import { httpAdapter } from "../../packages/runtime/src/HttpAdapter";
 import { Transport } from "../../packages/runtime/src/Transport";
@@ -8,23 +10,7 @@ import { platform } from "../../packages/platform-bun/src";
 import { testEffect } from "./effect";
 
 const get = (path: string, text: string) =>
-  Engine.exactGet(Engine.Path.make(path), text);
-
-// A test-only host like a browser interceptor. Returning undefined hands the
-// original request back to the host. This test never contacts the upstream.
-const intercept = (origin: string, resolve: Engine.Resolve) =>
-  Effect.fnUntraced(function* (request: Request) {
-    const url = new URL(request.url);
-    if (url.origin !== origin) return;
-    const decision = yield* resolve({
-      method: request.method,
-      target: url.pathname + url.search,
-    });
-    return Engine.Decision.match(decision, {
-      Respond: ({ text }) => new Response(text),
-      Unmatched: () => undefined,
-    });
-  });
+  Http.get(path).pipe(Rule.respond(Reply.text(text)));
 
 testEffect(
   "one live ruleset serves HTTP and an origin-scoped interceptor with different miss policies",
@@ -49,7 +35,12 @@ testEffect(
         text ? "unchanged" : "updated",
       );
       const result = yield* handle(request);
+      expect(result).toBeInstanceOf(Response);
       expect(result?.status).toBe(200);
+      const again = yield* handle(request);
+      expect(again).not.toBe(result);
+      expect(yield* Effect.promise(() => again!.text())).toBe(text);
+      expect(result?.bodyUsed).toBeFalse();
       expect(yield* Effect.promise(() => result!.text())).toBe(text);
       expect(
         yield* Effect.promise(() => fetch(local + path).then((r) => r.text())),
@@ -111,9 +102,10 @@ test("serializable rules preserve idempotence and exact response text without a 
   fc.assert(
     fc.property(fc.string(), (text) => {
       const rule = get("/hello", text);
-      const decoded = Schema.decodeUnknownSync(Engine.Rule)(
-        JSON.parse(JSON.stringify(Schema.encodeSync(Engine.Rule)(rule))),
+      const decoded = Rule.decode(
+        JSON.parse(JSON.stringify(Rule.encode(rule))),
       );
+      expect(Equal.equals(decoded, rule)).toBeTrue();
       Effect.runSync(
         Effect.scoped(
           Effect.gen(function* () {
@@ -164,17 +156,59 @@ testEffect(
 
 test("the portable rule round-trips with only the supported matcher and behavior", () => {
   const rule = get("/health", "ok");
-  const encoded = Schema.encodeSync(Engine.Rule)(rule);
+  const encoded = Schema.encodeSync(Engine.RuleData)(rule);
   expect(
-    Schema.decodeUnknownSync(Engine.Rule)(JSON.parse(JSON.stringify(encoded))),
+    Schema.decodeUnknownSync(Engine.RuleData)(
+      JSON.parse(JSON.stringify(encoded)),
+    ),
   ).toEqual(rule);
   expect(
-    Schema.is(Engine.Rule)({
+    Schema.is(Engine.RuleData)({
       ...rule,
       match: { ...rule.match, method: "POST" },
     }),
   ).toBeFalse();
   expect(
-    Schema.is(Engine.Rule)({ ...rule, behavior: { _tag: "Callback" } }),
+    Schema.is(Engine.RuleData)({ ...rule, behavior: { _tag: "Callback" } }),
   ).toBeFalse();
+});
+
+test("reusing a draft produces independent, immutable rules and plain JSON", () => {
+  const draft = Http.get("/health");
+  const ok = draft.pipe(Rule.respond(Reply.text("ok")));
+  const other = Rule.respond(draft, Reply.text("again"));
+  expect(draft).not.toHaveProperty("behavior");
+  expect(other.behavior.text).toBe("again");
+  for (const value of [draft, draft.match, ok, ok.match, ok.behavior])
+    expect(Object.isFrozen(value)).toBeTrue();
+  const wire = ok.pipe(Rule.encode);
+  expect(wire).toEqual({
+    match: { _tag: "Exact", method: "GET", path: "/health" },
+    behavior: { _tag: "Text", text: "ok" },
+  });
+  expect(Object.getPrototypeOf(wire)).toBe(Object.prototype);
+  expect(wire).not.toHaveProperty("pipe");
+  expect(Rule.decode(wire).pipe(Rule.encode)).toEqual(wire);
+  expect(() =>
+    Rule.decode({ ...wire, behavior: { ...wire.behavior, callback: true } }),
+  ).toThrow();
+  expect(() => Rule.decode(draft)).toThrow();
+  expect(() => Http.get("/a/..")).toThrow();
+});
+
+test("use and get share registration identity and invalid input cannot replace a rule", async () => {
+  await using api = await stub();
+  const rule = get("/health", "ok");
+  const registration = await api.use(rule);
+  expect(registration.action).toBe("created");
+  expect((await api.get("/health", { text: "ok" })).action).toBe("unchanged");
+  // @ts-expect-error JavaScript callers may submit incomplete rules.
+  await expect(api.use(Http.get("/health"))).rejects.toMatchObject({
+    _tag: "InvalidTarget",
+  });
+  expect(await (await fetch(registration.url)).text()).toBe("ok");
+  expect((await api.use(get("/health", "changed"))).action).toBe("updated");
+  expect(await (await fetch(registration.url)).text()).toBe("changed");
+  await api.close();
+  await expect(api.use(rule)).rejects.toMatchObject({ _tag: "ServerClosed" });
 });

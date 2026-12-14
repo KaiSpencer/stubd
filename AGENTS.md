@@ -36,6 +36,9 @@ tests/journeys. Run `bun run verify` before handing back changes.
 ## Adapter boundaries
 
 Keep @stubd/core/engine independent of transports, RPC, ports and sessions.
+Use Data.Class drafts and Schema.Class rules with the shared RuleData schema.
+Keep native Fetch bodies and host policies in the adapter. Check the installed
+SDK declarations for both Promise and Effect usage.
 Select the target before calling resolve. The host decides what to do with
 Unmatched. An engine failure must never authorize a network request.
 See CONTRIBUTING.md and tests/contracts/engine.test.ts before adding adapters.

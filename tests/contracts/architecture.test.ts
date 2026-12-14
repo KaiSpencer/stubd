@@ -5,6 +5,7 @@ const layers: Record<string, readonly string[]> = {
   "packages/core": [],
   "packages/runtime": ["@stubd/core"],
   "packages/platform-posix": ["@stubd/core", "node:net", "node:child_process"],
+  "packages/platform-web": ["@stubd/core/engine"],
   "packages/platform-bun": ["@stubd/runtime", "@effect/platform-bun"],
   "packages/platform-node": [
     "@stubd/runtime",
@@ -67,19 +68,43 @@ for (const [directory, dependencies] of Object.entries(layers)) {
 
 test("the engine bundles for browsers without the control plane or platform adapters", async () => {
   const root = "packages/core/src";
-  for (const file of ["Engine.ts", "Rules.ts"]) {
+  for (const file of [
+    "Engine.ts",
+    "RuleData.ts",
+    "Rule.ts",
+    "Matcher.ts",
+    "Behavior.ts",
+    "Decision.ts",
+    "Http.ts",
+    "Response.ts",
+  ]) {
     const source = await Bun.file(root + "/" + file).text();
     for (const { path } of ts.scanImports(source)) {
-      expect(["effect", "./Rules.js"], file + " imports " + path).toContain(
-        path,
-      );
+      expect(
+        [
+          "effect",
+          "./RuleData.js",
+          "./Matcher.js",
+          "./Behavior.js",
+          "./Decision.js",
+          "./Http.js",
+        ],
+        file + " imports " + path,
+      ).toContain(path);
     }
   }
   const result = await Bun.build({
-    entrypoints: [root + "/Engine.ts"],
+    entrypoints: [
+      root + "/Engine.ts",
+      root + "/Http.ts",
+      root + "/Response.ts",
+      root + "/Rule.ts",
+      "packages/platform-web/src/index.ts",
+    ],
     target: "browser",
     throw: false,
   });
   expect(result.success, result.logs.join("\n")).toBeTrue();
-  expect(ts.scanImports(await result.outputs[0]!.text())).toEqual([]);
+  for (const output of result.outputs)
+    expect(ts.scanImports(await output.text())).toEqual([]);
 });

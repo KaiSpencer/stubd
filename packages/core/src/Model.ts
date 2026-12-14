@@ -1,6 +1,9 @@
+import * as Http from "./Http.js";
+import * as Response from "./Response.js";
+import * as Rule from "./Rule.js";
 import { Schema as S } from "effect";
-import { Change, ResponseBody, Path } from "./Rules.js";
-export * from "./Rules.js";
+import { Change, ResponseBody, Path } from "./RuleData.js";
+export * from "./RuleData.js";
 export * from "./Errors.js";
 export const Port = S.Int.check(
   S.isBetween({ minimum: 1, maximum: 65535 }),
@@ -43,3 +46,7 @@ export type Stop = typeof Stop.Type;
 export type Get = typeof Get.Type;
 export type Registration = typeof Registration.Type;
 export type Disposal = typeof Disposal.Type;
+
+export { Http, Response, Rule };
+export const exactGet = (path: Path, text: string) =>
+  Rule.respond(Http.get(path), Response.text(text));

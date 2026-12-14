@@ -4,20 +4,15 @@ import {
   Behavior,
   Matcher,
   type Change,
-  type Rule,
-  ResponseBody,
-} from "./Rules.js";
-export * from "./Rules.js";
+  type RuleData,
+  Decision,
+} from "./RuleData.js";
+export * from "./RuleData.js";
 
 // The adapter selects one target (e.g. listener or origin) and supplies its
 // origin-form request target. Don't decode escapes or normalize trailing slashes.
 export const RequestView = S.Struct({ method: S.String, target: S.String });
 export type RequestView = typeof RequestView.Type;
-export const Decision = S.TaggedUnion({
-  Respond: ResponseBody.fields,
-  Unmatched: {},
-});
-export type Decision = typeof Decision.Type;
 export class EngineClosed extends S.TaggedError<EngineClosed>()(
   "EngineClosed",
   {},
@@ -46,7 +41,7 @@ const decide = (rules: Rules, request: RequestView): Decision => {
   });
 };
 
-const put = (rules: Rules, rule: Rule): readonly [Change, Rules] => {
+const put = (rules: Rules, rule: RuleData): readonly [Change, Rules] => {
   const id = index(rule.match);
   const previous = HashMap.get(rules, id);
   if (Option.isSome(previous) && Equal.equals(previous.value, rule.behavior))
@@ -67,7 +62,7 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(rules)) return yield* new EngineClosed();
     return decide(rules.value, request);
   });
-  const register = Effect.fnUntraced(function* (rule: Rule) {
+  const register = Effect.fnUntraced(function* (rule: RuleData) {
     const action = yield* Ref.modify(state, (current) => {
       if (Option.isNone(current))
         return [Option.none<Change>(), current] as const;

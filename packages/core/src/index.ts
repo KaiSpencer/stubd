@@ -12,6 +12,7 @@ import {
   ResponseBody,
   Path,
   exactGet,
+  RuleData,
   InvalidTarget,
   Get,
   Stop,
@@ -65,6 +66,8 @@ export const decodeSdkGet = Effect.fnUntraced(function* (
   ).pipe(Effect.mapError(invalid));
   return exactGet(input.path, input.response.text);
 });
+export const decodeRule = (input: unknown) =>
+  S.decodeUnknownEffect(RuleData)(input, strict).pipe(Effect.mapError(invalid));
 export const decodeGet = (input: unknown) =>
   S.decodeUnknownEffect(Get)(input, strict).pipe(Effect.mapError(invalid));
 export const decodeStop = (input: unknown) =>

@@ -9,7 +9,13 @@ const sdk = ["packages/stubd/src/index.ts", "packages/stubd/src/effect.ts"];
 const declarations = [
   ...sdk,
   "packages/core/src/Model.ts",
-  "packages/core/src/Rules.ts",
+  "packages/core/src/Matcher.ts",
+  "packages/core/src/Behavior.ts",
+  "packages/core/src/Decision.ts",
+  "packages/core/src/RuleData.ts",
+  "packages/core/src/Rule.ts",
+  "packages/core/src/Http.ts",
+  "packages/core/src/Response.ts",
   "packages/core/src/Errors.ts",
 ];
 function run(args: string[], cwd = process.cwd()) {
@@ -40,13 +46,14 @@ run([
   "--packages",
   "external",
   "--dts",
+  "--root=.",
   "--outdir",
   "dist/decl",
 ]);
 // Preserve the relative imports Bun emits between the SDK and its schema types.
 for (const source of declarations) {
-  const file = source.slice("packages/".length, -".ts".length);
-  const dest = out + "/types/" + file + ".d.ts";
+  const file = source.slice(0, -".ts".length);
+  const dest = out + "/types/" + file.slice("packages/".length) + ".d.ts";
   await Bun.write(dest, Bun.file("dist/decl/" + file + ".d.ts"));
 }
 run([

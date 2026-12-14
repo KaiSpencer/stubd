@@ -49,11 +49,17 @@ for the pinned read-only Effect reference.
 
 ## Rule engine and adapters
 
-Start with [Rules](packages/core/src/Rules.ts), [Engine](packages/core/src/Engine.ts)
+Start with [Rule](packages/core/src/Rule.ts), [RuleData](packages/core/src/RuleData.ts),
+[Engine](packages/core/src/Engine.ts)
 and the [two-adapter contract](tests/contracts/engine.test.ts). The internal
 `@stubd/core/engine` entry bundles for browsers without the CLI, RPC or HTTP
 server. It has no public package stability commitment.
 
+- **Build a description.** Http.get creates a pipeable Data.Class draft.
+  Rule.respond completes it with a behavior. The resulting Schema.Class
+  shares the RuleData struct with the engine. Use Rule.encode for plain data
+  and Rule.decode to restore an immutable, pipeable value. Neither depends on
+  a running server. Check both forms of dual combinators in the installed SDK.
 - **Choose a target first.** The CLI and RPC get command includes a requested
   port. Session uses it to find or create a listener, then registers a Rule.
   The SDK and daemon both use exactGet. It pairs an Exact matcher (GET and
@@ -71,6 +77,12 @@ server. It has no public package stability commitment.
   404. A selective host may continue its own request. EngineClosed is a
   failure and must never trigger forwarding. If explicit bypass rules become
   necessary, give them a distinct decision so a typo cannot enable forwarding.
+
+The private [Fetch adapter](packages/platform-web/src/index.ts) takes a native
+Request and returns a fresh Response for each match. It leaves bodies untouched
+and returns undefined on a miss so the host can choose its fallback. The web
+workspace alone opts into WebWorker types. The engine only needs method and
+target, and the standalone listener uses Effect HTTP directly.
 
 A future MSW integration can wrap resolve in a handler and let MSW retain
 ownership of request interception, handler ordering and passthrough. Keep

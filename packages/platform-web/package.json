@@ -1,0 +1,14 @@
+{
+  "name": "@stubd/platform-web",
+  "version": "0.1.0-dev",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "effect": "catalog:",
+    "@stubd/core": "workspace:*"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

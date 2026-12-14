@@ -1,0 +1,22 @@
+import { Effect } from "effect";
+import { Decision, type Resolve } from "@stubd/core/engine";
+
+// The host owns interception and fallback. Never clone or read the request
+// body, and give each match a fresh, independently consumable Fetch response.
+const respond = Decision.match({
+  Respond: ({ text }) => new Response(text),
+  Unmatched: () => undefined,
+});
+export const webAdapter = (origin: string, resolve: Resolve) => {
+  const allowed = new URL(origin).origin;
+  return Effect.fnUntraced(function* (request: Request) {
+    const url = new URL(request.url);
+    if (url.origin !== allowed || allowed === "null") return;
+    return respond(
+      yield* resolve({
+        method: request.method,
+        target: url.pathname + url.search,
+      }),
+    );
+  });
+};

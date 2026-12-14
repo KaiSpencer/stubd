@@ -2,6 +2,8 @@ import { Effect, Schema, Scope } from "effect";
 import * as Engine from "@stubd/core/engine";
 import {
   decodeSdkGet,
+  decodeRule,
+  type Rule,
   invalid,
   ListenerUrl,
   ListenFailed,
@@ -40,7 +42,7 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
   const serving = yield* Scope.fork(yield* Effect.scope);
   const engine = yield* Engine.make;
   yield* server.serve(httpAdapter(engine.resolve)).pipe(Scope.provide(serving));
-  const register = Effect.fnUntraced(function* (rule: Engine.Rule) {
+  const register = Effect.fnUntraced(function* (rule: Engine.RuleData) {
     const action = yield* engine
       .register(rule)
       .pipe(Effect.mapError(() => new ServerClosed()));
@@ -56,5 +58,8 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
   ) {
     return yield* register(yield* decodeSdkGet(path, response));
   });
-  return { port, url, get, register };
+  const use = Effect.fn("Server.use")(function* (rule: Rule.Rule) {
+    return yield* register(yield* decodeRule(rule));
+  });
+  return { port, url, get, use, register };
 });
