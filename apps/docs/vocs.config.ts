@@ -6,6 +6,7 @@ export default defineConfig({
     "HTTP mocking for developers and coding agents. Set local responses with the CLI, TypeScript SDK or MCP.",
   accentColor: "light-dark(#4545cf, #a8b4ff)",
   iconUrl: "/loop.svg",
+  head: { script: [{ src: "/_vercel/insights/script.js", async: true }] },
   socials: [{ icon: "github", link: "https://github.com/KaiSpencer/stubd" }],
   sidebar: [
     {
