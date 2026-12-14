@@ -28,7 +28,7 @@ const run = (
 const stage =
   process.argv.find((arg) => arg.startsWith("--stage="))?.slice(8) ?? "all";
 assert(
-  ["all", "quality", "tests", "artifacts"].includes(stage),
+  ["all", "quality", "types", "docs", "tests", "artifacts"].includes(stage),
   "Unknown verification stage",
 );
 
@@ -52,7 +52,20 @@ if (stage === "all" || stage === "quality") {
     ".vscode/settings.json",
   ]);
   run([bun, "lint", "--type-aware", "--max-warnings=0", ...files]);
+}
+if (stage === "all" || stage === "quality" || stage === "types") {
   run([bun, "run", "check:effect"]);
+  for (const project of new Bun.Glob(
+    "{apps,packages}/*/tsconfig.json",
+  ).scanSync("."))
+    run([bun, "check", "-p", project]);
+}
+if (
+  stage === "all" ||
+  stage === "docs" ||
+  ((stage === "quality" || stage === "types") &&
+    !process.argv.includes("--skip-docs"))
+) {
   run([bun, "run", "docs:build"]);
   if (!dry) {
     const site = "https://stubd.vercel.app";
@@ -76,13 +89,9 @@ if (stage === "all" || stage === "quality") {
       );
     }
   }
-  for (const project of new Bun.Glob(
-    "{apps,packages}/*/tsconfig.json",
-  ).scanSync("."))
-    run([bun, "check", "-p", project]);
 }
 if (stage === "all" || stage === "tests") run([bun, "test", "./tests"]);
-if (stage === "quality" || stage === "tests") process.exit(0);
+if (stage !== "all" && stage !== "artifacts") process.exit(0);
 if (process.argv.includes("--changed")) {
   const changes = Bun.spawnSync([
     "git",

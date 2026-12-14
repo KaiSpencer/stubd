@@ -45,26 +45,37 @@ use them. Other Effect warnings remain visible. Effect errors fail verification.
 
 Once the required `CI` check passes, add the PR to the merge queue. GitHub
 tests it against the latest main and any PRs ahead of it. Resolve conflicts
-on the PR branch. The same gate runs on pushes to main. Markdown-only PRs
-skip verification after comparing the merge commit against its first parent.
+on the PR branch.
 
-All jobs run on Linux x64. Reproduce the parallel checks locally with the
-following commands.
-
-| GitHub check | Local command |
+| Event | Work |
 | --- | --- |
-| Format, lint and type checks | `bun run verify --stage=quality` |
-| Run source tests | `bun run verify --stage=tests` |
-| Build and test CLI and npm package | `bun run verify --stage=artifacts` |
-| Audit dependencies | `bun audit --audit-level=high` |
+| PR | Format, lint, type check, source tests and packaged journeys for code changes |
+| Merge group | Type check, source tests and packaged journeys for the combined code |
+| Main push | Check for pending changesets and a package version bump |
+| Nightly maintenance | Dependency audit, HTTP benchmark, full verification on Node 24 and the latest Bun canary separately |
+| Manual Verify | All PR checks, including workflow validation and dependency audit |
 
-The build job creates a fresh executable and npm tarball. The audit runs
-on every PR, including Markdown-only changes. When changing `.bun-version`,
+The selector in `.github/scripts/plan.sh` compares the PR merge against its
+first parent or the entire queue group against its base SHA. Unknown inputs,
+empty diffs and missing history run all checks for the event. The required
+gate accepts a skipped matrix only for an explicitly empty plan.
+
+Documentation pages build the site and test snippets against the package.
+README and license changes test the package. Contributor notes and changeset
+entries alone need only the gate. Dependency and toolchain changes also run
+the audit. Workflow changes run actionlint, ShellCheck and the selector and
+release fixtures. Run these locally with `actionlint`,
+`shellcheck .github/scripts/*.sh` and `bash .github/scripts/test.sh`.
+
+Use `bun run verify --stage=quality` for PR quality checks or `--stage=types`
+for the queue. Add `--skip-docs` when the site is unaffected. Use
+`--stage=docs`, `--stage=tests` or `--stage=artifacts` for individual jobs.
+The artifact job builds a fresh executable and npm tarball. Run
+`bun audit --audit-level=high` for the audit. When changing `.bun-version`,
 update the expected revision in `.github/actions/setup/action.yml` too.
 
-CodeQL runs on PRs and weekly. Maintenance records benchmark JSON on main
-and nightly, and runs full verification nightly on Node 24 and the latest
-Bun canary separately. These workflows are outside the required gate.
+CodeQL runs weekly and on PRs except prose, MDX, license, lockfile and
+vendored-only edits. CodeQL and Maintenance are outside the required gate.
 The hosted Renovate app needs repository access for weekly grouped updates.
 Update Effect and Bun manually to keep the subtree and revision in sync.
 
@@ -278,9 +289,18 @@ On main, Changesets collects pending entries in a release PR. To prepare one
 manually, run `bun run version:release` on a branch with pending changesets,
 then commit the updated manifest, changelog, lockfile and consumed entries.
 
-On pushes to main, `release.yml` calls the same CI workflow used for PRs.
-After CI passes, a version bump stages the tested tarball through the GitHub
-`npm` environment. The npm trusted publisher is scoped to `stubd/stubd`,
+For automatic release PR checks, install a private GitHub App only on
+`stubd/stubd` with Contents and Pull requests set to read and write.
+Disable webhooks. Store the PEM as the Actions secret `CHANGESETS_PRIVATE_KEY`
+and then set the Actions variable `CHANGESETS_CLIENT_ID` to the app client ID.
+The version job mints a short-lived installation token. Until the client ID
+is set, the built-in token keeps the PR updated and GitHub requires workflow
+approval. A configured app with invalid credentials fails the job.
+
+On main pushes, `release.yml` checks the version before installing tools.
+Pending entries refresh the version PR independently. Only an unpublished
+version bump builds and tests a tarball for the GitHub `npm` environment.
+Configure the npm trusted publisher for `stubd/stubd`,
 `release.yml`, environment `npm`, with only `createStagedPackage` permission.
 Keep those settings aligned if you rename the workflow or environment.
 
