@@ -66,17 +66,8 @@ export async function buildPackage(dir: string) {
     const dest = out + "/types/" + file.slice("packages/".length) + ".d.ts";
     await Bun.write(dest, Bun.file(resolve(decl, file + ".d.ts")));
   }
-  run([
-    "build",
-    cli,
-    "--target=node",
-    "--external",
-    "effect",
-    "--external",
-    "@effect/*",
-    "--outfile",
-    out + "/cli.js",
-  ]);
+  // The CLI starts a fresh Node process per command. Only SDKs share the caller's Effect runtime.
+  run(["build", cli, "--target=node", "--outfile", out + "/cli.js"]);
   const bin = Bun.file(out + "/cli.js");
   const code = await bin.text();
   await Bun.write(bin, "#!/usr/bin/env node\n" + code.replace(/^#!.*\n/, ""));
@@ -101,7 +92,13 @@ export async function buildPackage(dir: string) {
         publishConfig: { access: "public" },
         license: manifest.license,
         type: "module",
-        files: ["cli.js", "node/*.js", "types/**/*.d.ts", "bun/*.js"],
+        files: [
+          "cli.js",
+          "THIRD_PARTY_NOTICES.txt",
+          "node/*.js",
+          "types/**/*.d.ts",
+          "bun/*.js",
+        ],
         bin: { stubd: "./cli.js" },
 
         exports: { ".": entry("index"), "./effect": entry("effect") },
@@ -110,6 +107,10 @@ export async function buildPackage(dir: string) {
       null,
       2,
     ),
+  );
+  copyFileSync(
+    "packages/stubd/THIRD_PARTY_NOTICES.txt",
+    out + "/THIRD_PARTY_NOTICES.txt",
   );
   for (const file of ["README.md", "LICENSE"])
     copyFileSync(file, out + "/" + file);
