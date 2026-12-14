@@ -30,6 +30,18 @@ testEffect(
     const request = new Request(origin + path);
     expect(yield* handle(request)).toBeUndefined();
     expect(yield* register(get("/invoices/%2F", "declined"))).toBe("created");
+    for (const [method, target, status] of [
+      ["GET", path, 200],
+      ["POST", path, 404],
+      ["GET", "/invoices/%2F/", 404],
+    ] as const) {
+      const response = yield* Effect.promise(() =>
+        fetch(local + target, { method }),
+      );
+      expect(response.status).toBe(status);
+      const body = yield* Effect.promise(() => response.text());
+      if (status === 200) expect(body).toBe("declined");
+    }
     for (const text of ["declined", ""]) {
       expect(yield* register(get("/invoices/%2F", text))).toBe(
         text ? "unchanged" : "updated",
@@ -211,4 +223,46 @@ test("use and get share registration identity and invalid input cannot replace a
   expect(await (await fetch(registration.url)).text()).toBe("changed");
   await api.close();
   await expect(api.use(rule)).rejects.toMatchObject({ _tag: "ServerClosed" });
+});
+
+// Compare many short histories to a plain map without multiplying process tests.
+test("registration histories preserve independent paths and the latest response", () => {
+  const paths = ["/a", "/a/", "/b"] as const;
+  const edit = fc.record({
+    path: fc.constantFrom(...paths),
+    text: fc.constantFrom("", "one", "two"),
+  });
+  fc.assert(
+    fc.property(fc.array(edit, { minLength: 1, maxLength: 20 }), (edits) => {
+      Effect.runSync(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const engine = yield* Engine.make;
+            const model = new Map<string, string>();
+            for (const { path, text } of edits) {
+              const previous = model.get(path);
+              const expected =
+                previous === undefined
+                  ? "created"
+                  : previous === text
+                    ? "unchanged"
+                    : "updated";
+              expect(yield* engine.register(get(path, text))).toBe(expected);
+              model.set(path, text);
+              for (const target of paths) {
+                const reply = yield* engine.resolve({ method: "GET", target });
+                const body = model.get(target);
+                expect(reply).toEqual(
+                  body === undefined
+                    ? { _tag: "Unmatched" }
+                    : { _tag: "Respond", text: body },
+                );
+              }
+            }
+          }),
+        ),
+      );
+    }),
+    { numRuns: 100 },
+  );
 });

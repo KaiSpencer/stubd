@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import workspace from "../package.json";
 import manifest from "../packages/stubd/package.json";
 
-const out = resolve("dist/package");
 const cli = "apps/cli/src/main.ts";
 const sdk = ["packages/stubd/src/index.ts", "packages/stubd/src/effect.ts"];
 const declarations = [
@@ -24,81 +23,90 @@ function run(args: string[], cwd = process.cwd()) {
     stdout: "inherit",
     stderr: "inherit",
   });
-  if (result.exitCode !== 0) process.exit(result.exitCode || 1);
+  if (result.exitCode !== 0) throw new Error(args.join(" ") + " failed");
 }
-rmSync(out, { recursive: true, force: true });
-mkdirSync(out, { recursive: true });
-rmSync("dist/decl", { recursive: true, force: true });
-for (const target of ["node", "bun"]) {
-  const flags = [
-    "--target=" + target,
+export async function buildPackage(dir: string) {
+  const out = resolve(dir, "package");
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  rmSync(resolve(dir, "decl"), { recursive: true, force: true });
+  for (const target of ["node", "bun"]) {
+    const flags = [
+      "--target=" + target,
+      "--external",
+      "effect",
+      "--external",
+      "@effect/*",
+    ];
+    run(["build", ...sdk, ...flags, "--outdir", out + "/" + target]);
+  }
+  run([
+    "build",
+    ...declarations,
+    "--target=node",
+    "--packages",
+    "external",
+    "--dts",
+    "--root=.",
+    "--outdir",
+    resolve(dir, "decl"),
+  ]);
+  // Preserve the relative imports Bun emits between the SDK and its schema types.
+  for (const source of declarations) {
+    const file = source.slice(0, -".ts".length);
+    const dest = out + "/types/" + file.slice("packages/".length) + ".d.ts";
+    await Bun.write(dest, Bun.file(resolve(dir, "decl", file + ".d.ts")));
+  }
+  run([
+    "build",
+    cli,
+    "--target=node",
     "--external",
     "effect",
     "--external",
     "@effect/*",
-  ];
-  run(["build", ...sdk, ...flags, "--outdir", out + "/" + target]);
-}
-run([
-  "build",
-  ...declarations,
-  "--target=node",
-  "--packages",
-  "external",
-  "--dts",
-  "--root=.",
-  "--outdir",
-  "dist/decl",
-]);
-// Preserve the relative imports Bun emits between the SDK and its schema types.
-for (const source of declarations) {
-  const file = source.slice(0, -".ts".length);
-  const dest = out + "/types/" + file.slice("packages/".length) + ".d.ts";
-  await Bun.write(dest, Bun.file("dist/decl/" + file + ".d.ts"));
-}
-run([
-  "build",
-  cli,
-  "--target=node",
-  "--external",
-  "effect",
-  "--external",
-  "@effect/*",
-  "--outfile",
-  out + "/cli.js",
-]);
-const bin = Bun.file(out + "/cli.js");
-const code = await bin.text();
-await Bun.write(bin, "#!/usr/bin/env node\n" + code.replace(/^#!.*\n/, ""));
-chmodSync(out + "/cli.js", 0o755);
-const entry = (name: string) => ({
-  types: `./types/stubd/src/${name}.d.ts`,
-  bun: `./bun/${name}.js`,
-  default: `./node/${name}.js`,
-});
-await Bun.write(
-  out + "/package.json",
-  JSON.stringify(
-    {
-      name: manifest.name,
-      version: manifest.version,
-      private: true,
-      license: manifest.license,
-      type: "module",
-      files: ["cli.js", "node/*.js", "types/**/*.d.ts", "bun/*.js"],
-      bin: { stubd: "./cli.js" },
+    "--outfile",
+    out + "/cli.js",
+  ]);
+  const bin = Bun.file(out + "/cli.js");
+  const code = await bin.text();
+  await Bun.write(bin, "#!/usr/bin/env node\n" + code.replace(/^#!.*\n/, ""));
+  chmodSync(out + "/cli.js", 0o755);
+  const entry = (name: string) => ({
+    types: `./types/stubd/src/${name}.d.ts`,
+    bun: `./bun/${name}.js`,
+    default: `./node/${name}.js`,
+  });
+  await Bun.write(
+    out + "/package.json",
+    JSON.stringify(
+      {
+        name: manifest.name,
+        version: manifest.version,
+        private: true,
+        license: manifest.license,
+        type: "module",
+        files: ["cli.js", "node/*.js", "types/**/*.d.ts", "bun/*.js"],
+        bin: { stubd: "./cli.js" },
 
-      exports: { ".": entry("index"), "./effect": entry("effect") },
-      dependencies: workspace.workspaces.catalog,
-    },
-    null,
-    2,
-  ),
-);
-for (const file of ["README.md", "LICENSE"])
-  copyFileSync(file, out + "/" + file);
-run(
-  ["pm", "pack", "--ignore-scripts", "--filename", resolve("dist/stubd.tgz")],
-  out,
-);
-run(["build", cli, "--compile", "--aot", "--outfile", "dist/stubd"]);
+        exports: { ".": entry("index"), "./effect": entry("effect") },
+        dependencies: workspace.workspaces.catalog,
+      },
+      null,
+      2,
+    ),
+  );
+  for (const file of ["README.md", "LICENSE"])
+    copyFileSync(file, out + "/" + file);
+  run(
+    ["pm", "pack", "--ignore-scripts", "--filename", resolve(dir, "stubd.tgz")],
+    out,
+  );
+}
+export function buildBinary(dir: string) {
+  run(["build", cli, "--compile", "--aot", "--outfile", resolve(dir, "stubd")]);
+}
+if (import.meta.main) {
+  await buildPackage("dist");
+  buildBinary("dist");
+}

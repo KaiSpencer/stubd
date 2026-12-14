@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import { expect } from "bun:test";
+import { registration } from "../e2e/Protocol";
 
-export function shell(overrides: Record<string, string> = {}) {
+export function shell(overrides: Record<string, string> = {}, cwd = "/tmp") {
   const session = crypto.randomUUID();
   const executable = process.env["STUBD_BIN"];
   const cmd = executable
@@ -16,26 +17,55 @@ export function shell(overrides: Record<string, string> = {}) {
   const spawn = (...args: string[]) =>
     Bun.spawn([...cmd, ...args], {
       env,
-      cwd: "/tmp",
+      cwd,
       stdout: "pipe",
       stderr: "pipe",
       stdin: "pipe",
       timeout: 15000,
     });
-  const invoke = async (code: number, ...args: string[]) => {
+  const running = new Set<ReturnType<typeof spawn>>();
+  const cancel = async () => {
+    for (const p of running)
+      if (p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");
+    await Promise.all([...running].map((p) => p.exited));
+  };
+  const run = async (...args: string[]) => {
     const p = spawn(...args);
-    const [status, out, err] = await Promise.all([
-      p.exited,
-      new Response(p.stdout).text(),
-      new Response(p.stderr).text(),
-    ]);
+    running.add(p);
+    try {
+      const [status, out, err] = await Promise.all([
+        p.exited,
+        new Response(p.stdout).text(),
+        new Response(p.stderr).text(),
+      ]);
+      return { status, out, err };
+    } finally {
+      running.delete(p);
+    }
+  };
+  const invoke = async (code: number, ...args: string[]) => {
+    const { status, out, err } = await run(...args);
+    // Startup journeys intentionally let the CLI launch its own daemon.
+    // Capture a successful allocation before a stderr assertion can fail.
+    if (args[0] === "get" && status === 0) {
+      const result = registration(JSON.parse(out));
+      if (err || code !== 0)
+        await run("stop", ":" + result.port, "--format", "json");
+      expect(status, err + out).toBe(code);
+      expect(err).toBe("");
+      return result;
+    }
     expect(status, err + out).toBe(code);
     expect(err).toBe("");
     return JSON.parse(out);
   };
-  const get = async (port: number, path: string, text: string) =>
+  const get = async (
+    port: number,
+    path: string,
+    text: string,
+  ): Promise<ReturnType<typeof registration>> =>
     invoke(0, "get", ":" + port + path, "--text", text, "--format", "json");
   const stop = async (port: number) =>
     invoke(0, "stop", ":" + port, "--format", "json");
-  return { session, spawn, invoke, get, stop };
+  return { session, spawn, run, cancel, invoke, get, stop };
 }

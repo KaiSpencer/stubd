@@ -2,6 +2,8 @@ import { test, expect } from "bun:test";
 import { connect, createServer, type Socket } from "node:net";
 import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { once } from "node:events";
+import { ownDaemon } from "./daemon";
+import { closed } from "../contracts/http";
 import { shell } from "./shell";
 
 const dir = "/tmp/stubd-" + process.getuid!();
@@ -83,7 +85,8 @@ test("a dropped reply cannot be classified as a failed connection or retried", a
 });
 
 test("unfinished headers cannot hold a listener or block another port", async () => {
-  const cli = shell();
+  const cli = shell({ STUBD_IDLE_MS: "60000" });
+  await using _daemon = await ownDaemon(cli);
   const a = await cli.get(0, "/x", "ok");
   const b = await cli.get(0, "/x", "ok");
   const socket = connect(a.port, "127.0.0.1");
@@ -103,3 +106,23 @@ test("unfinished headers cannot hold a listener or block another port", async ()
     await Promise.all([cli.stop(a.port), cli.stop(b.port)]);
   }
 }, 18000);
+
+test("session cleanup releases a listener even if the caller lost the reply", async () => {
+  const cli = shell({ STUBD_IDLE_MS: "60000" });
+  let url: string;
+  {
+    await using _daemon = await ownDaemon(cli);
+    const raw = await cli.run(
+      "get",
+      ":0/probe",
+      "--text",
+      "ok",
+      "--format",
+      "json",
+    );
+    url = JSON.parse(raw.out).url;
+    expect(await (await fetch(url)).text()).toBe("ok");
+    // Never pass a port to the finalizer.
+  }
+  await closed(url);
+}, 15000);

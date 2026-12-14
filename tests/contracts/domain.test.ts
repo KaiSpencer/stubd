@@ -6,7 +6,7 @@ import { Session } from "../../packages/runtime/src";
 import { platform } from "../../packages/platform-bun/src";
 import { stub } from "../../packages/stubd/src";
 import { Stubd } from "../../packages/stubd/src/effect";
-import { contract, closed } from "./http";
+import { closed } from "./http";
 
 test("target and path round trip", () => {
   fc.assert(
@@ -82,7 +82,7 @@ test("constructing stop does nothing until executed, two concurrent registration
 test("Promise SDK, explicit disposal and closed handle", async () => {
   const server = await stub();
   try {
-    await contract((path, text) => server.get(path, { text }));
+    await server.get("/hello", { text: "hello" });
   } finally {
     await server.close();
   }
@@ -97,11 +97,7 @@ test("Effect SDK contract and cleanup on failure", async () => {
     Effect.scoped(
       Effect.gen(function* () {
         const server = yield* Stubd.make();
-        yield* Effect.promise(() =>
-          contract((path, text) =>
-            Effect.runPromise(server.get(path, { text })),
-          ),
-        );
+        yield* server.get("/hello", { text: "hello" });
         return yield* Effect.fail(server.url);
       }),
     ).pipe(Effect.flip),

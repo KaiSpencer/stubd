@@ -1,17 +1,13 @@
 import { test, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { shell } from "./shell";
-import { contract, closed } from "../contracts/http";
+import { closed } from "../contracts/http";
 
-test("CLI contract, idempotent cleanup and idle daemon shutdown", async () => {
+test("CLI idempotent cleanup and idle daemon shutdown", async () => {
   const cli = shell();
   let port = 0;
   try {
-    await contract(async (path, text) => {
-      const result = await cli.get(port, path, text);
-      port = result.port;
-      return result;
-    });
+    port = (await cli.get(0, "/hello", "hello")).port;
   } finally {
     if (port) expect((await cli.stop(port)).action).toBe("stopped");
   }
@@ -45,12 +41,16 @@ test("two session launches cannot capture the same port", async () => {
 }, 15000);
 test("parallel first commands and independent listeners", async () => {
   const cli = shell();
-  const results = await Promise.all([
+  const attempts = await Promise.allSettled([
     cli.get(0, "/x", "one"),
     cli.get(0, "/x", "two"),
   ]);
+  const results = attempts.flatMap((a) =>
+    a.status === "fulfilled" ? [a.value] : [],
+  );
   try {
-    expect(results[0].port).not.toBe(results[1].port);
+    for (const a of attempts) if (a.status === "rejected") throw a.reason;
+    expect(new Set(results.map((r) => r.port)).size).toBe(2);
     expect(
       await Promise.all(
         results.map((r) => fetch(r.url).then((res) => res.text())),

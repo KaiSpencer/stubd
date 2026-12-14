@@ -20,6 +20,57 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
 - `bun run bench` measures a local SDK first response, 1,000 verified requests
   at concurrency ten, cleanup and process RSS. No performance threshold is set.
 
+## Running contracts
+
+Bun discovers and runs every test. Use these commands from the repository root.
+
+| Command | What it exercises |
+| --- | --- |
+| `bun test` | All tests against source |
+| `bun test ./tests/contracts` | Core, engine, lifecycle and transport checks |
+| `bun test ./tests/journeys/routes.contract.test.ts -t "empty body"` | One contract against source |
+| `bun run test:e2e --report parity` | Built AOT CLI and MCP, installed JavaScript and Effect APIs |
+| `bun run test:e2e --via js` | One interface. Choices are `cli`, `mcp`, `js` and `effect` |
+| `bun run test:e2e --no-build` | Built tests with current cached artifacts only |
+| `bun run verify` | Fresh builds, source and built suites, external consumer and installed Node CLI |
+
+The E2E script prepares artifacts and invokes `bun test` with concurrency four.
+The MCP ownership journey also uses the CLI in its session. The parity report
+covers shared contracts. Bun reports protocol and process tests separately.
+An empty selection or missing execution fails a built run.
+
+Write public contracts in `tests/journeys/*.contract.test.ts`. Each interface
+gets a fresh Effect scope. Use `stub` to configure the listener and `http` to
+observe it with real loopback requests. Use ordinary Bun assertions on results
+and Effect combinators for concurrency.
+
+```ts
+import { expect } from "bun:test";
+import { e2e } from "../e2e/Contract";
+
+e2e("replaces a greeting", {
+  via: "all",
+  test: function* ({ stub, http }) {
+    yield* stub.get("/hello", "Before");
+    const replacement = yield* stub.get("/hello", "After");
+    expect(replacement.action).toBe("updated");
+    yield* http.get("/hello").expect(200, "After");
+  },
+});
+```
+
+Use `via: ["cli", "mcp"]` for a process-only contract. CLI and MCP contracts
+own a daemon handle so lost replies cannot strand a listener. Dedicated
+journeys exercise automatic startup, shutdown and protocol failures.
+Keep matching permutations in the engine tests and HTTP policy in transport
+tests. A contract deadline interrupts its fiber and waits for scope cleanup
+before Bun's outer timeout.
+
+The executable and packed SDK installation are cached separately under
+`dist/e2e`. Test edits reuse them. npm may fetch dependencies on a cache miss.
+The cache keeps the two most recent versions of each artifact and protects
+active readers. Remove `dist/e2e` between runs to reclaim space.
+
 ## Dependency direction
 
 1. **core** owns the schema model, strict decoders and RPC contract. A requested
@@ -42,7 +93,7 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
    socket before launching a detached daemon. They never retry an ambiguous
    registration because a second port-zero request allocates another server.
 
-Add behavior to the shared HTTP contract first. Exercise invalid input and
+Add shared behavior to a contract first. Exercise invalid input and
 ownership independently, then run the process journeys. The discovery journey
 executes the CLI examples returned by describe without an LLM. See AGENTS.md
 for the pinned read-only Effect reference.
