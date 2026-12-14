@@ -8,45 +8,27 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/ci.yml
-    with:
-      upload-package: true
-
   candidate:
-    needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       release: ${{ steps.version.outputs.release }}
+      pending: ${{ steps.version.outputs.pending }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
+          fetch-depth: 2
       - id: version
-        shell: bash
         env:
           BEFORE: ${{ github.event.before }}
-        run: |
-          manifest=packages/stubd/package.json
-          version=$(jq -er .version "$manifest")
-          if [[ -n "$BEFORE" ]]; then
-            old=$(git show "$BEFORE:$manifest" | jq -er .version)
-            if [[ "$version" == "$old" ]]; then exit 0; fi
-          fi
-          # The first release was staged manually. Skip already published versions.
-          code=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/stubd/$version")
-          case "$code" in
-            200) exit 0 ;;
-            404) echo 'release=true' >> "$GITHUB_OUTPUT" ;;
-            *) echo "Registry returned $code" >&2; exit 1 ;;
-          esac
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release.sh >> "$GITHUB_OUTPUT"
 
   version:
-    needs: verify
-    if: github.event_name == 'push'
+    needs: candidate
+    if: github.event_name == 'push' && needs.candidate.outputs.pending == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: version-stubd
@@ -54,18 +36,49 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: main
       - uses: ./.github/actions/setup
+      - if: vars.CHANGESETS_CLIENT_ID != ''
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CHANGESETS_CLIENT_ID }}
+          private-key: ${{ secrets.CHANGESETS_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - if: vars.CHANGESETS_CLIENT_ID == ''
+        run: echo "::warning::Configure the Changesets App to run release PR checks without approval."
       - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
+          github-token: ${{ steps.app.outputs.token || github.token }}
           version-script: bun run version:release
           pr-title: Release stubd
 
-  stage:
+  package:
     needs: candidate
-    if: needs.candidate.outputs.release == 'true' && github.ref == 'refs/heads/main'
+    if: needs.candidate.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun run verify --stage=artifacts
+      - run: bash .github/scripts/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stubd
+          path: dist/stubd.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  stage:
+    needs: package
+    if: github.ref == 'refs/heads/main'
     concurrency: stage-stubd
     environment: npm
     runs-on: ubuntu-24.04
