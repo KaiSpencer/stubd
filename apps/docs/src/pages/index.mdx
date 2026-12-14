@@ -1,8 +1,18 @@
-# Local HTTP stubs
+# HTTP mocking for coding agents
 
-Give your app a predictable response while the service it calls is offline. With stubd, your client makes a real HTTP request to a server on your machine. You choose the text it gets back.
+stubd is a local HTTP mocking framework. A coding agent can create an endpoint, change its response and check how your app behaves, all through [MCP or the CLI](/guides/agents).
+
+Point your app at the URL stubd returns. Your usual HTTP client sends real requests to a server on your machine.
 
 ![A client sends GET /stock to stubd and gets 200 OK with the body available.](/request.svg)
+
+## Try it with an agent
+
+[Connect stubd over MCP](/guides/agents), then give your agent a task like this.
+
+> Mock GET /stock on a free port. Verify that it returns “available”, then change the same endpoint to return “sold-out”. Fetch it again and stop the server when you're done.
+
+The agent can discover the available operations and their input schemas with `bun run dev describe`. Each registration returns the URL and port it needs for the next step.
 
 ## Try it in a terminal
 
@@ -12,6 +22,8 @@ From an [installed checkout](/installation), run these commands in one shell.
 export STUBD_SESSION=demo-$$
 bun run dev get :2222/stock --text available
 curl http://127.0.0.1:2222/stock
+bun run dev get :2222/stock --text sold-out
+curl http://127.0.0.1:2222/stock
 bun run dev stop :2222
 ```
 
@@ -19,9 +31,9 @@ The [quickstart](/quickstart) shows how to change the response while your app is
 
 ## Choose how to run it
 
+- **Working with a coding agent?** [Connect over MCP](/guides/agents) or use the CLI's JSON output. Agents can read the documentation index at `/llms.txt`.
 - **Developing locally?** [Point an app at a stub](/guides/endpoint) and edit its responses from the shell.
 - **Writing tests?** Give each test its own server with [JavaScript or TypeScript](/guides/javascript) or [Effect](/guides/effect). The test owns cleanup.
-- **Working with a coding agent?** [Connect over MCP](/guides/agents) or use the CLI's JSON output. Agents can read the documentation index at `/llms.txt`.
 
 ## What can I stub?
 

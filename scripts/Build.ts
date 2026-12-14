@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, copyFileSync, chmodSync } from "node:fs";
 import { resolve } from "node:path";
 import workspace from "../package.json";
+import base from "../tsconfig.base.json";
 import manifest from "../packages/stubd/package.json";
 
 const cli = "apps/cli/src/main.ts";
@@ -29,7 +30,8 @@ export async function buildPackage(dir: string) {
   const out = resolve(dir, "package");
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  rmSync(resolve(dir, "decl"), { recursive: true, force: true });
+  const decl = resolve(dir, "decl");
+  rmSync(decl, { recursive: true, force: true });
   for (const target of ["node", "bun"]) {
     const flags = [
       "--target=" + target,
@@ -40,6 +42,11 @@ export async function buildPackage(dir: string) {
     ];
     run(["build", ...sdk, ...flags, "--outdir", out + "/" + target]);
   }
+  // Bun --dts also emits .aot.ts and reads compiler options from the output package.
+  await Bun.write(
+    resolve(decl, "package.json"),
+    JSON.stringify({ private: true, compilerOptions: base.compilerOptions }),
+  );
   run([
     "build",
     ...declarations,
@@ -49,13 +56,13 @@ export async function buildPackage(dir: string) {
     "--dts",
     "--root=.",
     "--outdir",
-    resolve(dir, "decl"),
+    decl,
   ]);
   // Preserve the relative imports Bun emits between the SDK and its schema types.
   for (const source of declarations) {
     const file = source.slice(0, -".ts".length);
     const dest = out + "/types/" + file.slice("packages/".length) + ".d.ts";
-    await Bun.write(dest, Bun.file(resolve(dir, "decl", file + ".d.ts")));
+    await Bun.write(dest, Bun.file(resolve(decl, file + ".d.ts")));
   }
   run([
     "build",
