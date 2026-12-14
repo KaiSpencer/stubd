@@ -1,8 +1,6 @@
 name: Agent benchmark
 on:
   workflow_dispatch:
-  push:
-    branches: [t3/agent-evals-in-ci]
 
 permissions:
   contents: read
