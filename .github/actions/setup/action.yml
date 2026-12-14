@@ -1,0 +1,38 @@
+name: Install stubd toolchain
+description: Install Node, verify the dated Bun binary and restore download caches
+inputs:
+  node:
+    description: Node major version
+    default: '26'
+  bun:
+    description: Use the repository pin or follow the npm canary tag
+    default: pinned
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node }}
+        package-manager-cache: false
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.npm/_cacache
+          ~/.bun/install/cache
+        key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-${{ hashFiles('.bun-version', 'bun.lock') }}
+    - shell: bash
+      env:
+        CHANNEL: ${{ inputs.bun }}
+      run: |
+        version=$(cat .bun-version)
+        if [[ "$CHANNEL" == canary ]]; then version=canary; fi
+        npm install --prefix "$RUNNER_TEMP/toolchain" --no-fund --no-audit "bun@$version"
+        bin="$RUNNER_TEMP/toolchain/node_modules/.bin"
+        revision=$("$bin/bun" --revision)
+        echo "$revision"
+        if [[ "$CHANNEL" == pinned ]]; then
+          [[ "$revision" == *+174554cc2 ]]
+        fi
+        echo "$bin" >> "$GITHUB_PATH"
+    - shell: bash
+      run: bun install --frozen-lockfile
