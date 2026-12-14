@@ -1,12 +1,10 @@
 # stubd
 
-**Local HTTP mocking for coding agents.**
+**HTTP mocking for developers and coding agents.**
 
-Give your agent control over what an API returns. It can create a local endpoint
-through MCP or the CLI, change the response between requests, and clean up when
-the task is done. Point your app at the returned URL and use its usual HTTP client.
-
-You can also run stubd from your shell or inside a test with the TypeScript SDK.
+stubd is a local HTTP mocking framework. Define responses from your terminal, in
+your tests or through a coding agent. Your app makes real HTTP requests, and you
+control what comes back.
 
 [Documentation](apps/docs/src/pages/index.mdx) · [Quickstart](apps/docs/src/pages/quickstart.mdx) · [Agent setup](apps/docs/src/pages/guides/agents.mdx)
 
