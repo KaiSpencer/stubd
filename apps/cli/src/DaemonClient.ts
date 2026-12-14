@@ -6,7 +6,7 @@ import {
   OutcomeUnknown,
   type TransportFailure,
   type Registration,
-  type Get,
+  type Register,
   type Stop,
 } from "@stubd/core";
 import { connect } from "@stubd/runtime/rpc";
@@ -23,7 +23,9 @@ const rpcError = (error: unknown) =>
 export class DaemonClient extends Context.Service<
   DaemonClient,
   {
-    readonly get: (input: Get) => Effect.Effect<Registration, Failure>;
+    readonly register: (
+      input: Register,
+    ) => Effect.Effect<Registration, Failure>;
     readonly stop: (input: Stop) => Effect.Effect<Disposal, TransportFailure>;
   }
 >()("@stubd/cli/DaemonClient") {
@@ -33,13 +35,13 @@ export class DaemonClient extends Context.Service<
       Effect.gen(function* () {
         const { requestMs } = yield* timing;
         const fs = yield* FileSystem.FileSystem;
-        const get = Effect.fn("DaemonClient.get")(
-          function* (rule: Get) {
+        const register = Effect.fn("DaemonClient.register")(
+          function* (rule: Register) {
             const { session, path } = yield* socket(name).pipe(
               Effect.mapError(unavailable),
             );
             yield* prepare(session, path).pipe(Effect.mapError(unavailable));
-            return yield* Effect.flatMap(connect, (c) => c.get(rule)).pipe(
+            return yield* Effect.flatMap(connect, (c) => c.register(rule)).pipe(
               Effect.provide(ipcClient(path)),
               Effect.scoped,
               Effect.mapError(rpcError),
@@ -64,7 +66,7 @@ export class DaemonClient extends Context.Service<
           },
           Effect.provideService(FileSystem.FileSystem, fs),
         );
-        return DaemonClient.of({ get, stop });
+        return DaemonClient.of({ register, stop });
       }),
     );
 }

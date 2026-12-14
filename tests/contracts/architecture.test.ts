@@ -51,7 +51,7 @@ for (const [directory, dependencies] of Object.entries(layers)) {
               .scanImports(source.replace(/^#!.*\n/, ""))
               .map((entry) => entry.path),
           ).toContain("./Operations");
-          expect(source, file).not.toMatch(/\bdecode(?:Get|Stop)\b/);
+          expect(source, file).not.toMatch(/\bdecode(?:Get|Stub|Stop)\b/);
         }
         if (directory !== "packages/stubd" && directory !== "apps/cli")
           expect(source, file).not.toMatch(
@@ -88,6 +88,7 @@ test("the engine bundles for browsers without the control plane or platform adap
           "./Behavior.js",
           "./Decision.js",
           "./Http.js",
+          "./Response.js",
         ],
         file + " imports " + path,
       ).toContain(path);

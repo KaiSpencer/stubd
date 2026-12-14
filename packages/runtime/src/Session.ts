@@ -12,9 +12,8 @@ import {
 } from "effect";
 import {
   Disposal,
-  type Get,
+  type Register,
   type RuleData,
-  exactGet,
   type Port,
   type Registration,
   type Stop,
@@ -31,7 +30,9 @@ interface Entry {
 export class Session extends Context.Service<
   Session,
   {
-    readonly get: (input: Get) => Effect.Effect<Registration, StubdError>;
+    readonly register: (
+      input: Register,
+    ) => Effect.Effect<Registration, StubdError>;
     readonly stop: (input: Stop) => Effect.Effect<Disposal>;
     readonly empty: Effect.Effect<boolean>;
   }
@@ -54,7 +55,7 @@ export class Session extends Context.Service<
           ),
         );
 
-      const open = (port: Get["port"], rule: RuleData) =>
+      const open = (port: Register["port"], rule: RuleData) =>
         Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
             const scope = yield* Scope.fork(parent);
@@ -89,12 +90,10 @@ export class Session extends Context.Service<
           }),
         );
 
-      const get = Effect.fn("Session.get")(function* ({
+      const register = Effect.fn("Session.register")(function* ({
         port,
-        path,
-        text,
-      }: Get) {
-        const rule = exactGet(path, text);
+        rule,
+      }: Register) {
         if (port === 0) return yield* open(port, rule);
         return yield* locked(
           port,
@@ -122,7 +121,7 @@ export class Session extends Context.Service<
           ),
         );
       return Session.of({
-        get,
+        register,
         stop,
         empty: Effect.map(Ref.get(listeners), HashMap.isEmpty),
       });

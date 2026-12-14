@@ -89,7 +89,8 @@ Use `via: ["cli", "mcp"]` for a process-only contract. CLI and MCP contracts
 own a daemon handle so lost replies cannot strand a listener. Dedicated
 journeys exercise automatic startup, shutdown and protocol failures.
 Keep matching permutations in the engine tests and HTTP policy in transport
-tests. A contract deadline interrupts its fiber and waits for scope cleanup
+tests. Use `stub.route("post", "/items", { json: { id: 1 } })` and
+`http.request("POST", "/items")` for other methods. A contract deadline interrupts its fiber and waits for scope cleanup
 before Bun's outer timeout.
 
 The executable and packed SDK installation are cached separately under
@@ -132,16 +133,17 @@ and the [two-adapter contract](tests/contracts/engine.test.ts). The internal
 `@stubd/core/engine` entry bundles for browsers without the CLI, RPC or HTTP
 server. It has no public package stability commitment.
 
-- **Build a description.** Http.get creates a pipeable Data.Class draft.
+- **Build a description.** Each HTTP method helper creates a pipeable Data.Class draft.
   Rule.respond completes it with a behavior. The resulting Schema.Class
   shares the RuleData struct with the engine. Use Rule.encode for plain data
   and Rule.decode to restore an immutable, pipeable value. Neither depends on
   a running server. Check both forms of dual combinators in the installed SDK.
-- **Choose a target first.** The CLI and RPC get command includes a requested
-  port. Session uses it to find or create a listener, then registers a Rule.
-  The SDK and daemon both use exactGet. It pairs an Exact matcher (GET and
-  path) with a Text behavior. Only the matcher determines replacement identity.
-  Keep authoring helpers separate from this serializable schema. A future interceptor should select an engine
+- **Choose a target first.** The CLI and MCP decode method, path, response
+  and requested port before dispatch. The register RPC sends the port and
+  normalized RuleData. Session finds or creates a listener. Both SDKs and
+  the CLI build the same exact rule. Only method and encoded path determine
+  replacement identity. Static behavior stores the status, normalized headers
+  and a serialized body or null. A future interceptor should select an engine
   by the allowed origin before matching, including scheme and effective port.
   Identical paths on different origins must remain independent.
 - **Resolve in the request path.** Effect Scope owns the engine. The owner

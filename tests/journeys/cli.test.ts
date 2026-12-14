@@ -64,7 +64,7 @@ test("agent discovery and machine-readable invocation errors", async () => {
   const { invoke } = shell();
   expect(
     (await invoke(0, "describe")).tools.map((t: { name: string }) => t.name),
-  ).toEqual(["get", "stop"]);
+  ).toEqual(["get", "stub", "stop"]);
   const missing = await invoke(2, "get", ":0", "--format", "json");
   expect(missing.code).toBe("INVALID_COMMAND");
   expect(missing.message).toContain("--text");
@@ -129,4 +129,27 @@ test("JSON failures preserve issue paths, reject ambiguous URLs and omit payload
   expect(
     (await invalid.invoke(2, "stop", ":2222", "--format", "json")).code,
   ).toBe("INVALID_CONFIGURATION");
+});
+
+test("response flag errors omit payloads and never register a route", async () => {
+  const cli = shell();
+  for (const flags of [
+    ["--json", "{private"],
+    ["--status", "private"],
+    ["--text", "private", "--json", "null"],
+    ["--status", "204", "--text", "private"],
+    ["--header", "private", "--status", "200"],
+    ["--header", "X: private", "--header", "x: duplicate", "--status", "200"],
+  ]) {
+    const result = await cli.invoke(
+      2,
+      "get",
+      ":0",
+      ...flags,
+      "--format",
+      "json",
+    );
+    expect(JSON.stringify(result)).not.toContain("private");
+    expect(["INVALID_COMMAND", "INVALID_TARGET"]).toContain(result.code);
+  }
 });

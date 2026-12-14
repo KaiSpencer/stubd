@@ -9,10 +9,10 @@ export class InvalidTarget extends S.TaggedError<InvalidTarget>()(
   },
 ) {
   override get message() {
-    return "Expected a valid port and exact HTTP path.";
+    return "Invalid listener, HTTP route or response.";
   }
   get suggestion() {
-    return "Use :2222/hello or :0/hello for get and :2222 for stop.";
+    return "Check the field issues and run stubd describe for valid inputs.";
   }
 }
 export class PortInUse extends S.TaggedError<PortInUse>()("PortInUse", {

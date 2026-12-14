@@ -16,6 +16,12 @@ const toolkit = Toolkit.make(
     success: operations.get.success,
     failure: Diagnostic,
   }).annotate(Tool.OpenWorld, false),
+  Tool.dynamic("stub", {
+    description: operations.stub.description,
+    parameters: input(operations.stub.payload),
+    success: operations.stub.success,
+    failure: Diagnostic,
+  }).annotate(Tool.OpenWorld, false),
   Tool.dynamic("stop", {
     description: operations.stop.description,
     parameters: input(operations.stop.payload),
@@ -44,6 +50,11 @@ export const mcp = Effect.gen(function* () {
   const handlers = toolkit.toLayer({
     get: (args) =>
       Operations.get(args).pipe(
+        Effect.provideService(DaemonClient, remote),
+        Effect.mapError(diagnostic),
+      ),
+    stub: (args) =>
+      Operations.stub(args).pipe(
         Effect.provideService(DaemonClient, remote),
         Effect.mapError(diagnostic),
       ),

@@ -15,6 +15,15 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
     expect((await rpc("tools/list", {})).tools).toEqual(
       (await cli.invoke(0, "describe")).tools,
     );
+    const invalid = await call("stub", {
+      method: "POST",
+      port: 0,
+      path: "/",
+      status: 204,
+      json: { secret: "private" },
+    });
+    expect(invalid.isError).toBeTrue();
+    expect(invalid.content[0].text).not.toContain("private");
     const bad = await call("get", { port: 0, path: "/../", text: "bad" });
     expect(bad.isError).toBeTrue();
     expect(JSON.parse(bad.content[0].text)).toMatchObject({

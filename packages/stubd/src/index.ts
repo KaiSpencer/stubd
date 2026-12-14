@@ -1,7 +1,8 @@
 import { Effect, Exit, Scope } from "effect";
 import {
   ServerClosed,
-  type ResponseBody,
+  type ResponseOptions,
+  type Method,
   type Rule,
   type RuleError,
   type Port,
@@ -10,11 +11,16 @@ import {
 import { Stubd, type Registration } from "./effect.js";
 
 export { Http, Rule, Response } from "#model";
-export interface StubServer extends AsyncDisposable {
+type Routes = {
+  readonly [K in Lowercase<Method>]: (
+    path: string,
+    response: ResponseOptions,
+  ) => Promise<Registration>;
+};
+export interface StubServer extends AsyncDisposable, Routes {
   readonly url: ListenerUrl;
   readonly port: Port;
   readonly use: (rule: Rule.Rule) => Promise<Registration>;
-  readonly get: (path: string, response: ResponseBody) => Promise<Registration>;
   readonly close: () => Promise<void>;
 }
 export function stub(port = 0): Promise<StubServer> {
@@ -34,12 +40,21 @@ export function stub(port = 0): Promise<StubServer> {
         closing
           ? Promise.reject(new ServerClosed())
           : Effect.runPromise(operation);
+      const route =
+        (verb: Lowercase<Method>) =>
+        (path: string, response: ResponseOptions) =>
+          run(server[verb](path, response));
       return {
         url: server.url,
         port: server.port,
         use: (rule: Rule.Rule) => run(server.use(rule)),
-        get: (path: string, response: ResponseBody) =>
-          run(server.get(path, response)),
+        get: route("get"),
+        post: route("post"),
+        put: route("put"),
+        patch: route("patch"),
+        delete: route("delete"),
+        head: route("head"),
+        options: route("options"),
         close,
         [Symbol.asyncDispose]: close,
       };

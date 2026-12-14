@@ -18,10 +18,13 @@ function fixture(driver: Stub, trace: string[]) {
       throw new Error("Register a route before probing its listener");
     return origin;
   }
-  const stub: Stub = {
-    get: Effect.fn("stub.get")(function* (path, text) {
-      trace.push("Register GET " + path);
-      const result = yield* driver.get(path, text);
+  const stub: Stub & {
+    get: (path: string, text: string) => ReturnType<Stub["route"]>;
+  } = {
+    get: (path, text) => stub.route("get", path, { text }),
+    route: Effect.fn("stub.route")(function* (verb, path, response) {
+      trace.push("Register " + verb + " " + path);
+      const result = yield* driver.route(verb, path, response);
       origin ||= "http://127.0.0.1:" + result.port;
       expect(String(result.url)).toBe(origin + path);
       return result;
@@ -31,17 +34,17 @@ function fixture(driver: Stub, trace: string[]) {
       yield* driver.stop();
     }),
   };
-  const get = (path: string) => ({
-    expect: Effect.fn("http.get.expect")(function* (
+  const request = (method: string, path: string) => ({
+    expect: Effect.fn("http.request.expect")(function* (
       status: number,
       body?: string,
     ) {
       if (!path.startsWith("/"))
         throw new Error("Expected a path starting with /");
       const url = listener() + path;
-      trace.push("GET " + path + " expecting HTTP " + status);
+      trace.push(method + " " + path + " expecting HTTP " + status);
       const { reply, text } = yield* Effect.promise(async (signal) => {
-        const reply = await fetch(url, { signal, redirect: "manual" });
+        const reply = await fetch(url, { method, signal, redirect: "manual" });
         return { reply, text: await reply.text() };
       }).pipe(Effect.timeout("3 seconds"));
       expect(reply.status).toBe(status);
@@ -53,7 +56,14 @@ function fixture(driver: Stub, trace: string[]) {
     trace.push("Check that the port refuses connections");
     yield* Effect.promise(() => closed(listener()));
   });
-  return { stub, http: { get, expectClosed } };
+  return {
+    stub,
+    http: {
+      request,
+      get: (path: string) => request("GET", path),
+      expectClosed,
+    },
+  };
 }
 
 const selected = select(process.env["STUBD_VIA"] ?? "all");

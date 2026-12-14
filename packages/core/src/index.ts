@@ -11,7 +11,11 @@ import {
   OutcomeUnknown,
   ResponseBody,
   Path,
-  exactGet,
+  exactRule,
+  Method,
+  Stub,
+  Register,
+  validResponse,
   RuleData,
   InvalidTarget,
   Get,
@@ -55,17 +59,31 @@ export const invalid = (error: S.SchemaError) =>
     })),
   });
 const strict = { errors: "all", onExcessProperty: "error" } as const;
-const SdkGet = S.Struct({ path: Path, response: ResponseBody });
-export const decodeSdkGet = Effect.fnUntraced(function* (
+const SdkRule = S.Struct({
+  method: Method,
+  path: Path,
+  response: ResponseBody.check(validResponse),
+}).check(
+  S.makeFilter(
+    ({ method, response }) =>
+      method !== "HEAD" ||
+      (response.text === undefined && response.json === undefined),
+    { expected: "an empty HEAD response" },
+  ),
+);
+export const decodeSdkRule = Effect.fnUntraced(function* (
+  method: Method,
   path: unknown,
   response: unknown,
 ) {
-  const input = yield* S.decodeUnknownEffect(SdkGet)(
-    { path, response },
+  const input = yield* S.decodeUnknownEffect(SdkRule)(
+    { method, path, response },
     strict,
   ).pipe(Effect.mapError(invalid));
-  return exactGet(input.path, input.response.text);
+  return exactRule(input.method, input.path, input.response);
 });
+export const decodeStub = (input: unknown) =>
+  S.decodeUnknownEffect(Stub)(input, strict).pipe(Effect.mapError(invalid));
 export const decodeRule = (input: unknown) =>
   S.decodeUnknownEffect(RuleData)(input, strict).pipe(Effect.mapError(invalid));
 export const decodeGet = (input: unknown) =>
@@ -90,6 +108,13 @@ export const stopTarget = Effect.fnUntraced(function* (raw: string) {
   return { port };
 });
 export const operations = {
+  stub: {
+    description:
+      "Set an exact method and path. Supply text or json, or status alone for no body. HEAD, 204, 205 and 304 require no body. Port 0 allocates a listener.",
+    payload: Stub,
+    success: Registration,
+    error: StubdError,
+  },
   get: {
     description:
       "Set a static GET response. Port 0 allocates an unused loopback port.",
@@ -105,6 +130,6 @@ export const operations = {
   },
 };
 export const Api = RpcGroup.make(
-  Rpc.make("get", operations.get),
+  Rpc.make("register", { ...operations.stub, payload: Register }),
   Rpc.make("stop", operations.stop),
 );

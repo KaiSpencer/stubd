@@ -9,6 +9,13 @@ import { Transport } from "../../packages/runtime/src/Transport";
 import { platform } from "../../packages/platform-bun/src";
 import { testEffect } from "./effect";
 
+const textResponse = (body: string) =>
+  ({
+    _tag: "Respond",
+    body,
+    status: 200,
+    headers: { "content-type": "text/plain; charset=utf-8" },
+  }) as const;
 const get = (path: string, text: string) =>
   Http.get(path).pipe(Rule.respond(Reply.text(text)));
 
@@ -90,17 +97,11 @@ testEffect(
         const other = yield* Engine.make;
         expect((yield* other.resolve(view))._tag).toBe("Unmatched");
         yield* other.register(get("/same", "different"));
-        expect(yield* other.resolve(view)).toEqual({
-          _tag: "Respond",
-          text: "different",
-        });
+        expect(yield* other.resolve(view)).toEqual(textResponse("different"));
         return other;
       }),
     );
-    expect(yield* a.resolve(view)).toEqual({
-      _tag: "Respond",
-      text: "original",
-    });
+    expect(yield* a.resolve(view)).toEqual(textResponse("original"));
     expect((yield* Effect.flip(b.register(rule)))._tag).toBe("EngineClosed");
     const handle = intercept("https://example.org", b.resolve);
     expect(
@@ -126,7 +127,7 @@ test("serializable rules preserve idempotence and exact response text without a 
             expect(yield* engine.register(rule)).toBe("unchanged");
             expect(
               yield* engine.resolve({ method: "GET", target: "/hello?x=1" }),
-            ).toEqual({ _tag: "Respond", text });
+            ).toEqual(textResponse(text));
           }),
         ),
       );
@@ -177,7 +178,7 @@ test("the portable rule round-trips with only the supported matcher and behavior
   expect(
     Schema.is(Engine.RuleData)({
       ...rule,
-      match: { ...rule.match, method: "POST" },
+      match: { ...rule.match, method: "TRACE" },
     }),
   ).toBeFalse();
   expect(
@@ -190,13 +191,13 @@ test("reusing a draft produces independent, immutable rules and plain JSON", () 
   const ok = draft.pipe(Rule.respond(Reply.text("ok")));
   const other = Rule.respond(draft, Reply.text("again"));
   expect(draft).not.toHaveProperty("behavior");
-  expect(other.behavior.text).toBe("again");
+  expect(other.behavior.body).toBe("again");
   for (const value of [draft, draft.match, ok, ok.match, ok.behavior])
     expect(Object.isFrozen(value)).toBeTrue();
   const wire = ok.pipe(Rule.encode);
   expect(wire).toEqual({
     match: { _tag: "Exact", method: "GET", path: "/health" },
-    behavior: { _tag: "Text", text: "ok" },
+    behavior: { ...textResponse("ok"), _tag: "Static" },
   });
   expect(Object.getPrototypeOf(wire)).toBe(Object.prototype);
   expect(wire).not.toHaveProperty("pipe");
@@ -255,7 +256,7 @@ test("registration histories preserve independent paths and the latest response"
                 expect(reply).toEqual(
                   body === undefined
                     ? { _tag: "Unmatched" }
-                    : { _tag: "Respond", text: body },
+                    : textResponse(body),
                 );
               }
             }
@@ -265,4 +266,106 @@ test("registration histories preserve independent paths and the latest response"
     }),
     { numRuns: 100 },
   );
+});
+
+testEffect(
+  "portable JSON rules snapshot inputs and preserve Fetch request bodies",
+  Layer.empty,
+  Effect.gen(function* () {
+    const engine = yield* Engine.make;
+    const origin = "https://example.org";
+    const handle = intercept(origin, engine.resolve);
+    const data = { ids: [1, 2] };
+    const base = Reply.json(data);
+    const response = base.pipe(
+      Reply.status(201),
+      Reply.header("X-Result", "first"),
+      Reply.header("x-result", "last"),
+    );
+    const rule = Http.post("/items").pipe(Rule.respond(response));
+    data.ids.push(3);
+    expect(base.status).toBe(200);
+    expect(Object.isFrozen(rule.behavior.headers)).toBeTrue();
+    const saved = JSON.parse(JSON.stringify(Rule.encode(rule)));
+    const restored = Rule.decode(saved);
+    expect(yield* engine.register(restored)).toBe("created");
+    expect(yield* engine.register(rule)).toBe("unchanged");
+    const request = new Request(origin + "/items", {
+      method: "POST",
+      body: "untouched",
+    });
+    const result = yield* handle(request);
+    expect(request.bodyUsed).toBeFalse();
+    expect(result?.status).toBe(201);
+    expect(result?.headers.get("x-result")).toBe("last");
+    expect(result?.headers.get("content-type")).toBe("application/json");
+    expect(yield* Effect.promise(() => result!.json())).toEqual({
+      ids: [1, 2],
+    });
+    for (const status of [204, 205, 304]) {
+      yield* engine.register(
+        Rule.respond(Http.post("/items"), Reply.empty(status)),
+      );
+      const empty = yield* handle(request);
+      expect(empty?.body).toBeNull();
+      expect(empty?.status).toBe(status);
+      expect(() =>
+        Rule.decode({ ...saved, behavior: { ...saved.behavior, status } }),
+      ).toThrow();
+    }
+    expect(() =>
+      Rule.decode({ ...saved, match: { ...saved.match, method: "HEAD" } }),
+    ).toThrow();
+    expect(() => Rule.respond(Http.head("/"), base)).toThrow();
+    expect(() => Reply.status(base, 204)).toThrow();
+    expect(() => Reply.header(base, "X-Bad", "bad\r\n")).toThrow();
+  }),
+);
+
+test("invalid registrations cannot mutate a live response", async () => {
+  await using api = await stub();
+  const { url } = await api.post("/", {
+    json: false,
+    headers: { "X-Mode": "a" },
+  });
+  expect(
+    (
+      await api.post("/", {
+        status: 200,
+        json: false,
+        headers: { "x-mode": "a" },
+      })
+    ).action,
+  ).toBe("unchanged");
+  expect(
+    (await api.post("/", { json: false, headers: { "x-mode": "b" } })).action,
+  ).toBe("updated");
+  for (const response of [
+    {},
+    { json: null, text: "" },
+    { json: NaN },
+    { json: Infinity },
+    { status: 199 },
+    { status: 600 },
+    { status: 200.1 },
+    { status: 204, text: "" },
+    { status: 205, json: null },
+    { status: 304, text: "no" },
+    ...["Content-Length", "Transfer-Encoding", "Connection", "bad name"].map(
+      (name) => ({ text: "bad", headers: { [name]: "1" } }),
+    ),
+    { text: "bad", headers: { X: "one", x: "two" } },
+    { text: "bad", headers: { x: "one\r\ntwo" } },
+  ]) {
+    // @ts-expect-error include conflicting and missing body options from untyped callers
+    await expect(api.post("/", response)).rejects.toMatchObject({
+      _tag: "InvalidTarget",
+    });
+  }
+  await expect(api.head("/", { text: "no" })).rejects.toMatchObject({
+    _tag: "InvalidTarget",
+  });
+  const result = await fetch(url, { method: "POST" });
+  expect(result.headers.get("x-mode")).toBe("b");
+  expect(await result.json()).toBeFalse();
 });

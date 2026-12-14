@@ -1,11 +1,14 @@
 import { expect } from "bun:test";
 import { Deferred, Effect, Fiber, Layer } from "effect";
-import { Path, Port } from "../../packages/core/src";
+import { Path, Port, exactRule } from "../../packages/core/src";
 import { Session, Transport } from "../../packages/runtime/src";
 import { platform } from "../../packages/platform-bun/src";
 import { testEffect } from "./effect";
 
-const rule = { port: 0, path: Path.make("/"), text: "ok" } as const;
+const rule = {
+  port: 0,
+  rule: exactRule("GET", Path.make("/"), { text: "ok" }),
+} as const;
 testEffect(
   "interruption during shutdown cannot leave a closed listener registered",
   platform,
@@ -27,7 +30,7 @@ testEffect(
     });
     yield* Effect.gen(function* () {
       const s = yield* Session;
-      const { port } = yield* s.get(rule);
+      const { port } = yield* s.register(rule);
       const stopping = yield* Effect.forkChild(s.stop({ port }));
       yield* Deferred.await(closing);
       const cancellation = yield* Effect.forkChild(Fiber.interrupt(stopping), {
@@ -36,7 +39,7 @@ testEffect(
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(cancellation);
       expect(yield* s.empty).toBeTrue();
-      expect((yield* s.get({ ...rule, port })).action).toBe("created");
+      expect((yield* s.register({ ...rule, port })).action).toBe("created");
     }).pipe(Effect.provide(Session.layer), Effect.provide(delayed));
   }),
 );
@@ -57,7 +60,7 @@ testEffect(
     });
     yield* Effect.gen(function* () {
       const s = yield* Session;
-      const start = yield* Effect.forkChild(s.get(rule));
+      const start = yield* Effect.forkChild(s.register(rule));
       const port = yield* Deferred.await(bound);
       yield* Fiber.interrupt(start);
       expect(yield* s.empty).toBeTrue();
@@ -91,15 +94,21 @@ testEffect(
     });
     yield* Effect.gen(function* () {
       const s = yield* Session;
-      const a = yield* s.get(rule);
-      const b = yield* s.get(rule);
+      const a = yield* s.register(rule);
+      const b = yield* s.register(rule);
       const stop = yield* Effect.forkChild(s.stop(a));
       yield* Deferred.await(closing);
-      const retry = yield* Effect.forkChild(s.get({ ...rule, port: a.port }), {
-        startImmediately: true,
-      });
+      const retry = yield* Effect.forkChild(
+        s.register({ ...rule, port: a.port }),
+        {
+          startImmediately: true,
+        },
+      );
       const other = yield* Effect.forkChild(
-        s.get({ ...rule, port: b.port, text: "changed" }),
+        s.register({
+          port: b.port,
+          rule: exactRule("GET", Path.make("/"), { text: "changed" }),
+        }),
         { startImmediately: true },
       );
       const independent = yield* Fiber.await(other).pipe(

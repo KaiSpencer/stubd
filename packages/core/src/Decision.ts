@@ -1,7 +1,7 @@
 import { Schema as S } from "effect";
-import { ResponseBody } from "./Behavior.js";
+import { Static } from "./Behavior.js";
 export const Decision = S.TaggedUnion({
-  Respond: ResponseBody.fields,
+  Respond: Static.fields,
   Unmatched: {},
 });
 export type Decision = typeof Decision.Type;

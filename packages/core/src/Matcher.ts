@@ -17,7 +17,18 @@ export const Path = S.String.check(
   .pipe(S.brand("Path"));
 export type Path = typeof Path.Type;
 
+export const methods = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+] as const;
+export const Method = S.Literals(methods);
+export type Method = typeof Method.Type;
 export const Matcher = S.TaggedUnion({
-  Exact: { method: S.Literal("GET"), path: Path },
+  Exact: { method: Method, path: Path },
 });
 export type Matcher = typeof Matcher.Type;

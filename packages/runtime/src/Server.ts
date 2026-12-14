@@ -1,7 +1,8 @@
 import { Effect, Schema, Scope } from "effect";
 import * as Engine from "@stubd/core/engine";
 import {
-  decodeSdkGet,
+  decodeSdkRule,
+  type Method,
   decodeRule,
   type Rule,
   invalid,
@@ -52,14 +53,12 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
       action,
     });
   });
-  const get = Effect.fn("Server.get")(function* (
-    path: string,
-    response: ResponseBody,
-  ) {
-    return yield* register(yield* decodeSdkGet(path, response));
-  });
+  const route = (method: Method) =>
+    Effect.fn("Server.route")(function* (path: string, response: ResponseBody) {
+      return yield* register(yield* decodeSdkRule(method, path, response));
+    });
   const use = Effect.fn("Server.use")(function* (rule: Rule.Rule) {
     return yield* register(yield* decodeRule(rule));
   });
-  return { port, url, get, use, register };
+  return { port, url, route, use, register };
 });

@@ -160,7 +160,7 @@ test("listener URLs respect bound port and path constraints", () => {
 testEffect(
   "application operations reject invalid commands before dispatch and preserve domain failures",
   Layer.succeed(DaemonClient)({
-    get: ({ port }) => Effect.fail(new PortInUse({ port })),
+    register: ({ port }) => Effect.fail(new PortInUse({ port })),
     stop: ({ port }) =>
       Effect.succeed(Disposal.make({ port, action: "absent" })),
   }),
@@ -179,3 +179,67 @@ testEffect(
     expect((yield* Operations.stop({ port: 80 })).action).toBe("absent");
   }),
 );
+
+test("stub discovery describes methods, status limits, bodies and header constraints", () => {
+  const stubTool = tools.find((t) => t.name === "stub")!;
+  expect(stubTool.inputSchema).toMatchObject({
+    required: ["port", "path", "method"],
+    properties: {
+      method: {
+        enum: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+      },
+      status: { type: "integer", minimum: 200, maximum: 599 },
+      text: { type: "string" },
+      json: {},
+    },
+    allOf: [
+      {
+        oneOf: [
+          { required: ["status"] },
+          {
+            properties: {
+              status: { not: { enum: [204, 205, 304] } },
+              method: { not: { const: "HEAD" } },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const {
+    properties: { headers },
+  } = Schema.decodeUnknownSync(
+    Schema.Struct({
+      properties: Schema.Struct({
+        headers: Schema.Struct({
+          propertyNames: Schema.Struct({
+            pattern: Schema.String,
+            not: Schema.Struct({ pattern: Schema.String }),
+          }),
+          additionalProperties: Schema.Struct({ pattern: Schema.String }),
+        }),
+      }),
+    }),
+  )(stubTool.inputSchema);
+  const allowed = new RegExp(headers.propertyNames.pattern, "u");
+  const blocked = new RegExp(headers.propertyNames.not.pattern, "u");
+  const value = new RegExp(headers.additionalProperties.pattern, "u");
+  for (const [key, v] of [
+    ["X-Item", "ok"],
+    ["bad name", "v"],
+    ["Content-Length", "123"],
+    ["TRANSFER-Encoding", "chunked"],
+    ["X-Item", "one\r\ntwo"],
+  ] as const) {
+    const input = {
+      port: 0,
+      path: "/",
+      method: "GET",
+      json: null,
+      headers: { [key]: v },
+    };
+    expect(allowed.test(key) && !blocked.test(key) && value.test(v)).toBe(
+      Schema.is(operations.stub.payload)(input),
+    );
+  }
+});
