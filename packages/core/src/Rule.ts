@@ -14,6 +14,7 @@ export class Rule extends S.Class<Rule, Pipeable.Pipeable>("@stubd/Rule")(
   constructor(fields: Wire, options?: S.MakeOptions) {
     super(fields, options);
     Object.freeze(this.match);
+    if (this.behavior._tag === "Sequence") Object.freeze(this.behavior.next);
     Object.freeze(this.behavior);
     Object.freeze(this);
   }

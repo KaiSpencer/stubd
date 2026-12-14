@@ -1,4 +1,4 @@
-# Mock APIs in one command
+# Mock HTTP APIs in one command
 
 stubd gives your app a local HTTP endpoint. You control what comes back. Change responses on the fly from your terminal, in your tests or through a coding agent.
 
@@ -9,6 +9,13 @@ npx stubd get :2222/stock --text available
 Now [point your app](/guides/endpoint) at `http://127.0.0.1:2222/stock`. Every `GET` returns `available` until you change the response or stop the server.
 
 ![A client sends GET /stock to stubd and gets 200 OK with the body available.](/request.svg)
+
+## Test a failure
+
+- [Return 429 and Retry-After](/recipes/rate-limit) to check rate limiting.
+- [Simulate an outage](/recipes/outage) and check recovery.
+- Run a test with [Claude Code](/recipes/claude-code), [Codex](/recipes/codex), [Playwright](/recipes/playwright) or [Vitest](/recipes/vitest).
+- [Compare stubd and MSW](/compare/msw) when deciding between a local server and request interception.
 
 ## Next steps
 

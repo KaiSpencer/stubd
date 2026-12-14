@@ -1,0 +1,9 @@
+# stubd vs MSW
+
+## Where does the request originate?
+
+[MSW](https://mswjs.io/docs/) intercepts requests in browsers and Node.js. Pick it for a frontend that should keep its original URLs and use handlers shared across browser stories and tests.
+
+When a separate backend process makes the request, point that process at a stubd listener. A curl probe and the backend can reach the same port. The app must allow a base URL override and browser CORS rules still apply.
+
+[Try the example](/recipes/playwright) or check the [matching rules](/concepts/rules).

@@ -1,12 +1,6 @@
 // This subpath deliberately has no dependency on the listener or RPC model.
 import { Effect, Equal, HashMap, Option, Ref, Schema as S } from "effect";
-import {
-  Behavior,
-  Matcher,
-  type Change,
-  type RuleData,
-  Decision,
-} from "./RuleData.js";
+import { Matcher, type Change, type RuleData, Decision } from "./RuleData.js";
 export * from "./RuleData.js";
 
 // The adapter selects one target (e.g. listener or origin) and supplies its
@@ -28,24 +22,44 @@ const unmatched = Object.freeze(Decision.cases.Unmatched.make({}));
 // of the request key and can be replaced without changing precedence.
 const key = (method: string, path: string) => method + " " + path;
 const index = Matcher.match({ Exact: ({ method, path }) => key(method, path) });
-const evaluate = Behavior.match({
-  Static: ({ response }) =>
-    Object.freeze(Decision.cases.Respond.make({ response })),
-});
-type Rules = HashMap.HashMap<string, RuleData>;
+type Entry = RuleData & { readonly cursor: number };
+type Rules = HashMap.HashMap<string, Entry>;
+const currentResponse = ({ behavior, cursor }: Entry) =>
+  behavior._tag === "Sequence" && cursor > 0
+    ? (behavior.next[cursor - 1] ?? behavior.response)
+    : behavior.response;
 
-const decide = (rules: Rules, request: RequestView): Decision => {
+const decide = (
+  rules: Rules,
+  request: RequestView,
+): readonly [Decision, Rules] => {
   const [path = ""] = request.target.split("?", 1);
-  return Option.match(HashMap.get(rules, key(request.method, path)), {
-    onNone: () => unmatched,
-    onSome: (rule) => evaluate(rule.behavior),
-  });
+  const id = key(request.method, path);
+  const found = HashMap.get(rules, id);
+  if (Option.isNone(found)) return [unmatched, rules];
+  const entry = found.value;
+  const response = currentResponse(entry);
+  const advance =
+    entry.behavior._tag === "Sequence" &&
+    entry.cursor < entry.behavior.next.length;
+  return [
+    Object.freeze(Decision.cases.Respond.make({ response })),
+    advance
+      ? HashMap.set(rules, id, { ...entry, cursor: entry.cursor + 1 })
+      : rules,
+  ];
 };
 
 const put = (rules: Rules, rule: RuleData): readonly [Change, Rules] => {
   const id = index(rule.match);
   const previous = HashMap.get(rules, id);
-  const next = Object.freeze({ ...rule.behavior });
+  const next =
+    rule.behavior._tag === "Static"
+      ? Object.freeze({ ...rule.behavior })
+      : Object.freeze({
+          ...rule.behavior,
+          next: Object.freeze([...rule.behavior.next] as const),
+        });
   if (Option.isSome(previous) && Equal.equals(previous.value.behavior, next))
     return ["unchanged", rules];
   return [
@@ -53,6 +67,7 @@ const put = (rules: Rules, rule: RuleData): readonly [Change, Rules] => {
     HashMap.set(rules, id, {
       match: Object.freeze({ ...rule.match }),
       behavior: next,
+      cursor: 0,
     }),
   ];
 };
@@ -60,12 +75,21 @@ const put = (rules: Rules, rule: RuleData): readonly [Change, Rules] => {
 // Each binding owns an independent scope. A closed binding is a failure,
 // never a miss that an adapter might forward upstream.
 export const make = Effect.gen(function* () {
-  const state = yield* Ref.make(Option.some(HashMap.empty<string, RuleData>()));
+  const state = yield* Ref.make(Option.some(HashMap.empty<string, Entry>()));
   yield* Effect.addFinalizer(() => Ref.set(state, Option.none()));
   const resolve: Resolve = Effect.fnUntraced(function* (request: RequestView) {
-    const rules = yield* Ref.get(state);
-    if (Option.isNone(rules)) return yield* new EngineClosed();
-    return decide(rules.value, request);
+    // Reserve a step before any adapter work, even if the client disconnects.
+    const decision = yield* Ref.modify(state, (rules) => {
+      if (Option.isNone(rules))
+        return [Option.none<Decision>(), rules] as const;
+      const [result, next] = decide(rules.value, request);
+      return [
+        Option.some(result),
+        next === rules.value ? rules : Option.some(next),
+      ] as const;
+    });
+    if (Option.isNone(decision)) return yield* new EngineClosed();
+    return decision.value;
   });
   const register = Effect.fnUntraced(function* (rule: RuleData) {
     const action = yield* Ref.modify(state, (current) => {
@@ -80,10 +104,10 @@ export const make = Effect.gen(function* () {
   const rules = Effect.gen(function* () {
     const current = yield* Ref.get(state);
     if (Option.isNone(current)) return yield* new EngineClosed();
-    return Array.from(HashMap.values(current.value), ({ match, behavior }) => ({
-      method: match.method,
-      path: match.path,
-      status: behavior.response.status,
+    return Array.from(HashMap.values(current.value), (entry) => ({
+      method: entry.match.method,
+      path: entry.match.path,
+      status: currentResponse(entry).status,
     }));
   });
   return { register, resolve, rules };

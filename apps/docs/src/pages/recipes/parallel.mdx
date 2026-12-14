@@ -1,0 +1,22 @@
+# Isolate mock APIs in parallel CI tests
+
+Run the same route with conflicting responses in concurrent jobs. Each test owns its port and request history.
+
+[Install stubd](/installation) and run the example as a Node.js `.mts` file.
+
+```ts
+import assert from "node:assert/strict";
+import { stub } from "stubd";
+
+async function run(status: number) {
+  await using api = await stub();
+  const route = await api.get("/account", { status });
+  assert.equal((await fetch(route.url)).status, status);
+  await api.verify({ path: "/account", times: 1 });
+  return api.url;
+}
+const [allowed, denied] = await Promise.all([run(200), run(403)]);
+assert.notEqual(allowed, denied);
+```
+
+Both scopes close independently on success or failure. Pass the URL directly to each client. A shared process environment variable could redirect the other test. See [shell workers](/guides/parallel#shell-jobs) for CLI isolation.

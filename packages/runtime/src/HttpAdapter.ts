@@ -102,6 +102,8 @@ export const httpAdapter = Effect.fnUntraced(function* (
             ...body,
           });
         }
+        if (decision._tag === "Respond" && decision.response.delayMs)
+          yield* Effect.sleep(decision.response.delayMs);
         return response;
       }),
     ),

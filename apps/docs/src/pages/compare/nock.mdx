@@ -1,0 +1,9 @@
+# stubd vs Nock
+
+## Can the test run inside the HTTP client process?
+
+[Nock](https://github.com/nock/nock) intercepts Node.js requests and supports expectations on outbound calls. Pick it for a Node unit test that needs to match an upstream hostname without starting a listener.
+
+Use stubd when the caller is a separate executable or written in another language. It receives real HTTP requests and can count them, but cannot intercept an arbitrary hostname or block unrelated outbound traffic.
+
+[Try the example](/recipes/vitest) or check the [matching rules](/concepts/rules).

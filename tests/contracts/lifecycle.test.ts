@@ -1,3 +1,4 @@
+import { TestClock } from "effect/testing";
 import { expect } from "bun:test";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { Path, Port, exactRule } from "../../packages/core/src";
@@ -121,4 +122,25 @@ testEffect(
       expect((yield* Fiber.join(retry)).action).toBe("created");
     }).pipe(Effect.provide(Session.layer.pipe(Layer.provide(delayed))));
   }),
+);
+
+testEffect(
+  "expiry retires only the original listener and survives route updates",
+  TestClock.layer(),
+  Effect.gen(function* () {
+    const s = yield* Session;
+    const a = yield* s.register({ ...rule, ttlMs: 100 });
+    const b = yield* s.register({ ...rule, ttlMs: 100 });
+    yield* s.stop(b);
+    yield* s.register({ ...rule, port: b.port });
+    yield* TestClock.adjust(99);
+    yield* s.register({
+      port: a.port,
+      rule: exactRule("GET", Path.make("/new"), { status: 204 }),
+    });
+    expect((yield* s.list).ports).toHaveLength(2);
+    yield* TestClock.adjust(1);
+    expect((yield* s.list).ports).toEqual([b.port]);
+    expect((yield* s.stop(a)).action).toBe("absent");
+  }).pipe(Effect.provide(Session.layer.pipe(Layer.provide(platform)))),
 );

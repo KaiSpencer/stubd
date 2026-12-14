@@ -1,0 +1,9 @@
+# stubd vs JSON Server
+
+## Should a write change the next read?
+
+[JSON Server](https://github.com/typicode/json-server) exposes REST resources from fixture data. Use it when a prototype needs a list of records with CRUD routes, filtering or pagination.
+
+Use stubd to show a specific empty state or make a write fail predictably. A POST never changes the GET response on its own. Register a replacement or a sequence for the next state.
+
+[Try the example](/recipes/frontend) or check the [matching rules](/concepts/rules).

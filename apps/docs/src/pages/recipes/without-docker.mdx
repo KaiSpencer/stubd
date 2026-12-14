@@ -1,0 +1,22 @@
+# Run a mock API without Docker
+
+Use two routes on one loopback listener to test a service that checks health before writing an order.
+
+Use the [installed CLI](/installation) with Node.js and curl in a POSIX shell.
+
+```sh
+(
+  set -eu
+  export STUBD_SESSION="without-docker-$$"
+  result=$(stubd get :0/health --status 204 --ttl-ms 300000 --format json)
+  port=$(node -p 'JSON.parse(process.argv[1]).port' "$result")
+  trap 'stubd stop ":$port"' EXIT
+  origin="http://127.0.0.1:$port"
+  stubd post ":$port/orders" --status 201 --json '{"id":42}'
+  test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/health")" = 204
+  test "$(curl -fsS -X POST "$origin/orders")" = '{"id":42}'
+  stubd verify ":$port/orders" --method POST --times 1
+)
+```
+
+The client must be able to reach the same loopback interface. A separate container or remote browser has its own network. Run both processes together for this setup.

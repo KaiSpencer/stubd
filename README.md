@@ -1,13 +1,11 @@
 # stubd
 
-**Mock APIs in one command.**
+**The other side of curl.**
 
-stubd gives your app a local HTTP endpoint. You control what comes back.
-Test how your app handles empty results, rate limits and server errors
-without depending on a live API.
+Create a local HTTP mock server in one command. Simulate failures and verify what your app sent.
 
-Change responses on the fly from your terminal, in your tests or through
-a coding agent with MCP.
+Return a rate limit on the first request and a successful response on the next.
+Change responses from your terminal, in tests or through a coding agent.
 
 [Documentation](https://stubd.vercel.app/) · [Quickstart](https://stubd.vercel.app/quickstart) · [Agent setup](https://stubd.vercel.app/guides/agents)
 
@@ -32,7 +30,27 @@ Mock [seven HTTP methods](https://stubd.vercel.app/reference/cli) with JSON,
 text or empty responses, custom status codes and headers. Each rule matches
 one method and path on `127.0.0.1`. Unmatched requests return 404.
 
+## Test retries
+
+```sh
+npx stubd get :0/stock --status 503 --then '{"text":"available","delayMs":50}' --ttl-ms 60000 --format json
+```
+
+Point the client at the returned URL. The first GET fails, then each GET returns
+`available` after a 50 ms delay. The listener expires after a minute.
+See the [complete retry check](https://stubd.vercel.app/recipes/codex) for verification and cleanup.
+
 ## Connect a coding agent
+
+Give Claude Code or Codex the [mock-http-api skill](https://github.com/stubd/stubd/tree/main/plugins/stubd/skills/mock-http-api) to run a local test with the CLI.
+
+```sh
+npx skills add stubd/stubd --skill mock-http-api
+```
+
+> Make the inventory API return 503 once and then recover. Run the real client, verify it retried once and stop the mock.
+
+See the [Codex retry recipe](https://stubd.vercel.app/recipes/codex), [Claude Code permissions test](https://stubd.vercel.app/recipes/claude-code) or [Playwright example](https://stubd.vercel.app/recipes/playwright).
 
 Follow the [Codex, Claude Code or Cursor setup guide](https://stubd.vercel.app/guides/agents).
 For clients that use `mcpServers`, add this configuration.

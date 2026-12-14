@@ -1,9 +1,10 @@
 import { Schema as S } from "effect";
-import { Status, Headers, bodyIssue, bodyless } from "./Behavior.js";
+import { Delay, Status, Headers, bodyIssue, bodyless } from "./Behavior.js";
 
 // CLI and MCP flatten these fields into a command. SDK callers pass them
 // as a separate object. Both shapes use the same cross-field checks.
 export const ResponseBody = S.Struct({
+  delayMs: S.optionalKey(Delay),
   text: S.optionalKey(S.String),
   json: S.optionalKey(S.Json),
   status: S.optionalKey(Status),
@@ -12,7 +13,7 @@ export const ResponseBody = S.Struct({
 export type ResponseBody = typeof ResponseBody.Type;
 
 // Narrow the SDK options as well as checking untyped input at runtime.
-export type ResponseOptions = ResponseBody &
+type Step = ResponseBody &
   (
     | { readonly text: string; readonly json?: never }
     | { readonly json: S.Json; readonly text?: never }
@@ -51,5 +52,39 @@ export const validResponse = S.makeFilter(responseIssue, {
         },
       },
     ],
+  }),
+});
+
+export type ResponseOptions = Step & {
+  readonly next?: readonly [Step, ...Step[]];
+};
+export const RouteResponse = S.Struct({
+  ...ResponseBody.fields,
+  next: S.optionalKey(S.NonEmptyArray(ResponseBody.check(validResponse))),
+});
+export type RouteResponse = typeof RouteResponse.Type;
+export const sequenceIssue = (
+  r: RouteResponse & { readonly method?: string },
+) => {
+  if (r.method !== "HEAD") return true;
+  const i = r.next?.findIndex(
+    (step) => step.text !== undefined || step.json !== undefined,
+  );
+  return (
+    i === undefined || i < 0 || { path: ["next", i], issue: "BODY_NOT_ALLOWED" }
+  );
+};
+export const validSequence = S.makeFilter(sequenceIssue, {
+  toJsonSchema: () => ({
+    if: { properties: { method: { const: "HEAD" } }, required: ["method"] },
+    then: {
+      properties: {
+        next: {
+          items: {
+            not: { anyOf: [{ required: ["text"] }, { required: ["json"] }] },
+          },
+        },
+      },
+    },
   }),
 });

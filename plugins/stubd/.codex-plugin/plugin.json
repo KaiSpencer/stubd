@@ -1,0 +1,35 @@
+{
+  "name": "stubd",
+  "version": "1.0.0",
+  "description": "Mock local HTTP APIs, reproduce rate limits and verify retries from the shell.",
+  "author": {
+    "name": "stubd"
+  },
+  "homepage": "https://stubd.vercel.app/guides/agents",
+  "repository": "https://github.com/stubd/stubd",
+  "license": "MIT",
+  "keywords": [
+    "http",
+    "mock-api",
+    "integration-testing"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "stubd",
+    "shortDescription": "Mock HTTP APIs and retries",
+    "longDescription": "Test an app against a real loopback HTTP server. Simulate rate limits, slow responses and recovery, then check request counts. Requires Node.js and shell access on macOS or Linux. The client must support a configurable base URL.",
+    "developerName": "stubd",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive"
+    ],
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg",
+    "brandColor": "#4545cf",
+    "supportURL": "https://github.com/stubd/stubd/issues",
+    "websiteURL": "https://stubd.vercel.app/guides/agents",
+    "defaultPrompt": [
+      "Test my HTTP client against a rate limit and verify how many times it retries."
+    ]
+  }
+}

@@ -54,6 +54,28 @@ if (stage === "all" || stage === "quality") {
   run([bun, "lint", "--type-aware", "--max-warnings=0", ...files]);
   run([bun, "run", "check:effect"]);
   run([bun, "run", "docs:build"]);
+  if (!dry) {
+    const site = "https://stubd.vercel.app";
+    const output = "apps/docs/dist/public/";
+    const sitemap = await Bun.file(output + "sitemap.xml").text();
+    const index = await Bun.file(output + "llms.txt").text();
+    assert(
+      (await Bun.file(output + "robots.txt").text()).includes(
+        "Sitemap: " + site + "/sitemap.xml",
+      ),
+    );
+    for (const page of new Bun.Glob("{recipes,compare}/*.mdx").scanSync(
+      "apps/docs/src/pages",
+    )) {
+      const route = "/" + page.slice(0, -4);
+      assert(sitemap.includes("<loc>" + site + route + "</loc>"), route);
+      assert(
+        index.includes("(" + route + ".md)") ||
+          index.includes("(" + site + route + ".md)"),
+        route,
+      );
+    }
+  }
   for (const project of new Bun.Glob(
     "{apps,packages}/*/tsconfig.json",
   ).scanSync("."))
@@ -114,6 +136,12 @@ try {
   run(["node", "cli.mjs", "--version"], cwd);
   // Exercise the exact snippets readers copy against the installed tarball.
   const examples = ["consumer.mts"];
+  const shellExamples = [
+    "plugins/stubd/skills/mock-http-api/SKILL.md",
+    ...["terminal", "without-docker", "claude-code", "codex"].map(
+      (name) => "apps/docs/src/pages/recipes/" + name + ".mdx",
+    ),
+  ];
   for (const page of new Bun.Glob("apps/docs/src/pages/**/*.mdx").scanSync(
     ".",
   )) {
@@ -164,6 +192,44 @@ try {
     .trim();
   const nodeEnv = { PATH: dirname(node) + ":/usr/bin:/bin" };
   for (const example of examples) run([node, example], cwd, nodeEnv);
+  const binDir = resolve(cwd, "node_modules/.bin");
+  for (const page of shellExamples) {
+    const source = await Bun.file(page).text();
+    const snippet = /^```sh\n([\s\S]*?)^```$/m.exec(source)?.[1];
+    assert(snippet, "Missing shell example in " + page);
+    const file = resolve(cwd, "recipe.sh");
+    await Bun.write(file, snippet);
+    run(["sh", file], cwd, { PATH: binDir + ":" + nodeEnv.PATH });
+  }
+  // Keep framework dependencies out of the SDK declaration check.
+  run(
+    [
+      "npm",
+      "install",
+      "--ignore-scripts",
+      "--no-fund",
+      "--no-audit",
+      "@playwright/test@1.66.0",
+      "vitest@5.1.2",
+    ],
+    cwd,
+  );
+  for (const [name, file] of [
+    ["playwright", "stock.spec.mjs"],
+    ["vitest", "orders.test.mjs"],
+  ] as const) {
+    const source = await Bun.file(
+      "apps/docs/src/pages/recipes/" + name + ".mdx",
+    ).text();
+    const snippet = /^```js\n([\s\S]*?)^```$/m.exec(source)?.[1];
+    assert(snippet, "Missing example for " + name);
+    await Bun.write(resolve(cwd, file), snippet);
+    run(
+      [resolve(binDir, name), name === "vitest" ? "run" : "test", file],
+      cwd,
+      nodeEnv,
+    );
+  }
   journeys(resolve(cwd, "node_modules/.bin/stubd"), {
     STUBD_TEST_PATH: nodeEnv.PATH,
     STUBD_VIA: "process",

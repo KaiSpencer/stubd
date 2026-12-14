@@ -14,10 +14,11 @@ import { DaemonClient } from "./DaemonClient";
 // Adapters handle syntax and presentation. These operations own decoding
 // and dispatch for both CLI invocations and MCP tool calls.
 export const stub = Effect.fn("Operations.stub")(function* (input: unknown) {
-  const { method, port, path, ...response } = yield* decodeStub(input);
+  const { method, port, path, ttlMs, ...response } = yield* decodeStub(input);
   const client = yield* DaemonClient;
   return yield* client.register({
     port,
+    ...(ttlMs === undefined ? {} : { ttlMs }),
     rule: exactRule(method, path, response),
   });
 });
@@ -71,7 +72,7 @@ export const definitions = {
     run: stub,
     idempotent: false,
     description:
-      "Set an exact method and path. Supply text or json, or status alone for no body. HEAD, 204, 205 and 304 require no body. Port 0 allocates a listener.",
+      "Set an exact method and path. Supply text or json, or status alone for no body. HEAD, 204, 205 and 304 require no body. Use next for subsequent responses (last repeats), delayMs for latency, and ttlMs to expire a new port 0 listener.",
     example: [
       "post",
       ":0/items",

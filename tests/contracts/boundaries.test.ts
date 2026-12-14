@@ -299,3 +299,36 @@ test("inspection discovery agrees with strict operation decoding", () => {
     }
   }
 });
+
+test("discovery validates expiry, delay and each sequence step", () => {
+  const tool = tools.find((t) => t.name === "stub");
+  if (!tool) throw new Error("Missing stub tool");
+  const validate = new Ajv2020({ strictTypes: false }).compile(
+    tool.inputSchema,
+  );
+  const decode = Schema.decodeUnknownOption(operations.stub.payload);
+  const base = { path: "/", method: "GET", port: 0, status: 503 };
+  for (const extra of [
+    { ttlMs: 0 },
+    { ttlMs: 50, port: 42 },
+    { delayMs: 60001 },
+    { next: [] },
+    { next: [{ text: "x", status: 204 }] },
+    { next: [{ json: 1 }], method: "HEAD" },
+    { next: [{ status: 200, delayMs: -1 }] },
+    { next: [{ status: 200, next: [] }] },
+    { next: [{}] },
+  ]) {
+    const input = { ...base, ...extra };
+    expect(validate(input), JSON.stringify(input)).toBeFalse();
+    expect(decode(input, { onExcessProperty: "error" })._tag).toBe("None");
+  }
+  const input = {
+    ...base,
+    ttlMs: 10000,
+    delayMs: 2,
+    next: [{ json: null }, { status: 204 }],
+  };
+  expect(validate(input)).toBeTrue();
+  expect(decode(input)._tag).toBe("Some");
+});

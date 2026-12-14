@@ -4,14 +4,25 @@ import { ResponseBody, validResponse } from "./ResponseInput.js";
 export { HttpResponse as Description };
 const input = ResponseBody.check(validResponse);
 export const from = (options: ResponseBody) => {
-  const { text, json, status = 200, headers = {} } = input.make(options);
+  const {
+    delayMs,
+    text,
+    json,
+    status = 200,
+    headers = {},
+  } = input.make(options);
   const body =
     json !== undefined
       ? Body.cases.Json.make({ value: json })
       : text !== undefined
         ? Body.cases.Text.make({ text })
         : Body.cases.Empty.make({});
-  return new HttpResponse({ status, headers, body });
+  return new HttpResponse({
+    status,
+    headers,
+    body,
+    ...(delayMs === undefined ? {} : { delayMs }),
+  });
 };
 export const text = (text: string) => from({ text });
 export const json = (json: S.Json) => from({ json });

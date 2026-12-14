@@ -1,0 +1,10 @@
+{
+  "name": "stubd",
+  "version": "1.0.0",
+  "description": "Mock local HTTP APIs, reproduce rate limits and verify retries from the shell.",
+  "author": { "name": "stubd" },
+  "homepage": "https://stubd.vercel.app/guides/agents",
+  "repository": "https://github.com/stubd/stubd",
+  "license": "MIT",
+  "keywords": ["http", "mock-api", "integration-testing"]
+}

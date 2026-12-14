@@ -1,0 +1,9 @@
+# stubd vs WireMock
+
+## Does the response depend on the request payload?
+
+[WireMock](https://wiremock.org/docs/request-matching/) can match query parameters, headers and JSON bodies. Use it when two POSTs to the same URL should return different results based on an order ID in the body.
+
+For a retry test where successive requests to one URL should fail twice and then succeed, stubd can serve that sequence from the shell. It matches only method and encoded path. Capturing a body does not change the match.
+
+[Try the example](/recipes/outage) or check the [matching rules](/concepts/rules).

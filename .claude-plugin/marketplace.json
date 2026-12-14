@@ -1,0 +1,10 @@
+{
+  "name": "stubd-tools",
+  "metadata": { "description": "Local HTTP mocking for integration tests and debugging." },
+  "owner": { "name": "stubd" },
+  "plugins": [{
+    "name": "stubd",
+    "source": "./plugins/stubd",
+    "description": "Test HTTP clients against local API responses, failures and retries."
+  }]
+}

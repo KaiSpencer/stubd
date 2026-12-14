@@ -1,0 +1,24 @@
+# Mock an external API in Playwright
+
+Use Playwright’s [request fixture](https://playwright.dev/docs/api-testing) to check a real HTTP response without launching a browser. This also works for API calls from a separate application server that browser routing cannot see.
+
+Install `npm install -D stubd @playwright/test`. Save as `stock.spec.mjs` and run `npx playwright test stock.spec.mjs`.
+
+```js
+import { test, expect } from "@playwright/test";
+import { stub } from "stubd";
+
+test("stock service is unavailable", async ({ request }) => {
+  const api = await stub();
+  try {
+    const route = await api.get("/stock", { status: 503 });
+    const response = await request.get(route.url);
+    expect(response.status()).toBe(503);
+    await api.verify({ method: "GET", path: "/stock", times: 1 });
+  } finally {
+    await api.close();
+  }
+});
+```
+
+For a page test, start your app with its upstream set to `api.url`, trigger the page action instead of calling `request.get`, and assert the message on screen before checking the count. Use Playwright routing when you only need browser interception.

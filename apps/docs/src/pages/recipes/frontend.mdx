@@ -1,0 +1,20 @@
+# Develop a frontend before the backend exists
+
+Switch a product list from empty to populated without changing the app URL. This example checks the data loader in Node.
+
+[Install stubd](/installation) and run the example as a Node.js `.mts` file.
+
+```ts
+import assert from "node:assert/strict";
+import { stub } from "stubd";
+
+await using api = await stub();
+const route = await api.get("/products", { json: [] });
+const load = async () => (await fetch(route.url)).json();
+assert.deepEqual(await load(), []);
+await api.get("/products", { json: [{ id: 1, name: "Tea" }] });
+assert.deepEqual(await load(), [{ id: 1, name: "Tea" }]);
+await api.verify({ path: "/products", times: 2 });
+```
+
+For a browser app, point the development server’s API proxy at `api.url` while the test scope is open. Direct cross-origin browser calls need the appropriate CORS headers and may require an OPTIONS rule. No database changes persist.

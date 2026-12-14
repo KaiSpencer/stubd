@@ -3,7 +3,11 @@ import * as Response from "./Response.js";
 import * as Rule from "./Rule.js";
 import { Schema as S } from "effect";
 import { Change, Path, Method, RuleData } from "./RuleData.js";
-import { ResponseBody, validResponse } from "./ResponseInput.js";
+import {
+  RouteResponse,
+  validSequence,
+  validResponse,
+} from "./ResponseInput.js";
 export * from "./ResponseInput.js";
 export * from "./RuleData.js";
 export * from "./Errors.js";
@@ -34,13 +38,33 @@ export const Get = S.Struct({
   path: Path,
   text: S.String,
 });
+const expiry = {
+  ttlMs: S.optionalKey(
+    S.Int.check(S.isBetween({ minimum: 1, maximum: 86400000 })),
+  ),
+};
+const ephemeral = S.makeFilter(
+  (i: { readonly port: number; readonly ttlMs?: number }) =>
+    i.ttlMs === undefined ||
+    i.port === 0 || { path: ["ttlMs"], issue: "INVALID_FIELD" },
+  {
+    toJsonSchema: () => ({
+      dependentSchemas: { ttlMs: { properties: { port: { const: 0 } } } },
+    }),
+  },
+);
 export const Stub = S.Struct({
   port: RequestedPort,
   path: Path,
   method: Method,
-  ...ResponseBody.fields,
-}).check(validResponse);
-export const Register = S.Struct({ port: RequestedPort, rule: RuleData });
+  ...RouteResponse.fields,
+  ...expiry,
+}).check(validResponse, validSequence, ephemeral);
+export const Register = S.Struct({
+  port: RequestedPort,
+  rule: RuleData,
+  ...expiry,
+}).check(ephemeral);
 export type Register = typeof Register.Type;
 export const Stop = S.Struct({ port: Port });
 export const Registration = S.TaggedStruct("Registered", {
@@ -58,8 +82,24 @@ export type Registration = typeof Registration.Type;
 export type Disposal = typeof Disposal.Type;
 
 export { Http, Response, Rule };
-export const exactRule = (method: Method, path: Path, response: ResponseBody) =>
-  Rule.respond(Http.exact(method)(path), Response.from(response));
+export const exactRule = (
+  method: Method,
+  path: Path,
+  { next, ...first }: RouteResponse,
+) => {
+  const draft = Http.exact(method)(path);
+  const response = Response.from(first);
+  if (!next) return Rule.respond(draft, response);
+  const [head, ...tail] = next;
+  return new Rule.Rule({
+    match: draft.match,
+    behavior: {
+      _tag: "Sequence",
+      response,
+      next: [Response.from(head), ...tail.map(Response.from)],
+    },
+  });
+};
 
 export const Filter = S.Struct({
   method: S.optionalKey(Method),

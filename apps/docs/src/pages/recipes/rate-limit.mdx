@@ -1,0 +1,24 @@
+# Simulate HTTP 429 and Retry-After
+
+Return a rate limit once, then let the next request through. Check the retry interval without sleeping in the test.
+
+[Install stubd](/installation) and run the example as a Node.js `.mts` file.
+
+```ts
+import assert from "node:assert/strict";
+import { stub } from "stubd";
+
+await using api = await stub();
+const route = await api.get("/jobs", {
+  status: 429,
+  headers: { "Retry-After": "30" },
+  next: [{ json: { ready: true } }],
+});
+const first = await fetch(route.url);
+assert.equal(first.status, 429);
+assert.equal(first.headers.get("retry-after"), "30");
+assert.deepEqual(await (await fetch(route.url)).json(), { ready: true });
+await api.verify({ method: "GET", path: "/jobs", times: 2 });
+```
+
+The two fetches check the server contract. In your client test, inject a sleep function and assert it received 30 seconds. The last response repeats. Scope exit closes the listener.

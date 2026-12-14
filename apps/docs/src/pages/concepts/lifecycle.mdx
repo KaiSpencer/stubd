@@ -13,7 +13,7 @@ npx stubd get :2222/stock --text available --session shop
 npx stubd stop :2222 --session shop
 ```
 
-Names accept 1–40 letters, digits, underscores or hyphens. Each session's daemon keeps serving responses until you stop its last port.
+Names accept 1–40 letters, digits, underscores or hyphens. Each session's daemon keeps serving responses until its last port stops or expires. Set [a fixed lifetime](/reference/cli#response-sequences-delays-and-expiry) when allocating a temporary port to clean up abandoned tasks.
 
 ## Choosing a port
 

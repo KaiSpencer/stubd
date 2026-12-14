@@ -1,6 +1,42 @@
-# Connect a coding agent
+# Mock HTTP APIs with Claude Code and Codex
 
-If your agent can run shell commands, give it the [CLI quickstart](/quickstart). For an MCP client, use the setup below.
+Ask your agent to reproduce a failure using your actual application. Give it the name of the test command and the setting that controls the upstream URL.
+
+> Run the inventory test with STOCK_URL pointing to a temporary local server. Return 503 once, then available. Check that the client recovers with exactly two GET requests to /stock. Show any unmatched requests and stop the listener.
+
+The client needs to reach the same loopback network as stubd. A successful curl probe alone only checks the mock. See the [Codex retry test](/recipes/codex) and [Claude Code permissions test](/recipes/claude-code).
+
+## Install the skill
+
+With Node.js and npm on macOS or Linux, choose one installation method. The [skill](https://github.com/stubd/stubd/tree/main/plugins/stubd/skills/mock-http-api) uses the CLI and requires shell access. It can use an installed stubd or fetch it through npm. Check `npx stubd describe` for `next`, `ttlMs` and `verify` before running the retry example. Older releases lack these features.
+
+### Skills CLI
+
+```sh
+npx skills add stubd/stubd --skill mock-http-api
+```
+
+### Claude Code plugin
+
+Run these commands inside Claude Code.
+
+```text
+/plugin marketplace add stubd/stubd
+/plugin install stubd@stubd-tools
+```
+
+### Codex plugin
+
+```sh
+codex plugin marketplace add stubd/stubd
+codex plugin add stubd@stubd-tools
+```
+
+Start a fresh session and ask for a local HTTP mock. You can also give an agent the [terminal recipe](/recipes/terminal) without installing a plugin.
+
+## Use MCP directly
+
+The MCP server is a separate option for clients with local stdio support. With the `stub` tool, pass `"port":0` and `"ttlMs":300000` to expire the listener after five minutes. Use `"status":503` and `"next":[{"text":"available","delayMs":50}]` for a failure followed by a delayed success.
 
 ## Add stubd
 

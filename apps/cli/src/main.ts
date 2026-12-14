@@ -59,6 +59,12 @@ const parseFlag = <A>(
         ),
       )
     : Effect.succeed(undefined);
+const numeric = (raw: string, field: string) =>
+  Schema.decodeUnknownEffect(
+    Schema.String.check(Schema.isPattern(/^[0-9]+$/)).pipe(
+      Schema.decodeTo(Schema.FiniteFromString),
+    ),
+  )(raw).pipe(Effect.mapError(() => invalidField("INVALID_FIELD", field)));
 const route = (method: Method) =>
   Command.make(
     method.toLowerCase(),
@@ -67,6 +73,9 @@ const route = (method: Method) =>
       text: Flag.String("text").pipe(Flag.optional),
       json: Flag.String("json").pipe(Flag.optional),
       status: Flag.String("status").pipe(Flag.optional),
+      next: Flag.String("then").pipe(Flag.atLeast(0)),
+      delay: Flag.String("delay-ms").pipe(Flag.optional),
+      ttl: Flag.String("ttl-ms").pipe(Flag.optional),
       header: Flag.String("header").pipe(Flag.atLeast(0)),
       session,
       format,
@@ -96,6 +105,21 @@ const route = (method: Method) =>
         const status = yield* parseFlag(o.status, parseStatus, "status");
         const result = yield* Operations.stub({
           ...input,
+          ...(o.next.length
+            ? {
+                next: yield* Effect.forEach(o.next, (v) =>
+                  parseJson(v).pipe(
+                    Effect.mapError(() => invalidField("INVALID_JSON", "next")),
+                  ),
+                ),
+              }
+            : {}),
+          ...(Option.isSome(o.delay)
+            ? { delayMs: yield* numeric(o.delay.value, "delayMs") }
+            : {}),
+          ...(Option.isSome(o.ttl)
+            ? { ttlMs: yield* numeric(o.ttl.value, "ttlMs") }
+            : {}),
           method,
           ...(Option.isSome(o.text) ? { text: o.text.value } : {}),
           ...(json === undefined ? {} : { json }),
@@ -108,7 +132,7 @@ const route = (method: Method) =>
     Command.withDescription(
       "Serve " +
         method +
-        " on :port/path. Use :0 for an ephemeral port. Supply --text, --json or just --status. Repeat --header 'Name: value' for distinct headers.",
+        " on :port/path. Use :0 for an ephemeral port. Supply --text, --json or just --status. Repeat --header 'Name: value' for distinct headers. Use --delay-ms for latency, repeat --then with JSON responses, and set --ttl-ms on :0 to expire the listener.",
     ),
   );
 const stop = Command.make(
@@ -137,12 +161,6 @@ const filters = Effect.fnUntraced(function* (options: {
   timeoutMs?: string;
 }) {
   const { address, method, matched, times, timeoutMs } = options;
-  const numeric = (raw: string, field: string) =>
-    Schema.decodeUnknownEffect(
-      Schema.String.check(Schema.isPattern(/^[0-9]+$/)).pipe(
-        Schema.decodeTo(Schema.FiniteFromString),
-      ),
-    )(raw).pipe(Effect.mapError(() => invalidField("INVALID_FIELD", field)));
   const location = address.includes("/")
     ? yield* target(address)
     : yield* stopTarget(address);

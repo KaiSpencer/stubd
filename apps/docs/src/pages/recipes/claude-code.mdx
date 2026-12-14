@@ -1,0 +1,25 @@
+# Mock an API with Claude Code
+
+[Install the skill](/guides/agents) and try this prompt.
+
+> Reproduce a permissions failure on POST /orders using synthetic data. Point only the test process at the mock. Verify one denied write and show me any unexpected paths. Stop the mock.
+
+Check the workflow independently with this smoke test.
+
+Use the [installed CLI](/installation) with Node.js and curl in a POSIX shell.
+
+```sh
+(
+  set -eu
+  export STUBD_SESSION="claude-code-$$"
+  result=$(stubd post :0/orders --status 403 --json '{"error":"forbidden"}' --ttl-ms 300000 --format json)
+  port=$(node -p 'JSON.parse(process.argv[1]).port' "$result")
+  trap 'stubd stop ":$port"' EXIT
+  origin="http://127.0.0.1:$port"
+  test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "$origin/orders")" = 403
+  stubd verify ":$port/orders" --method POST --matched true --times 1
+  stubd verify ":$port" --matched false --times 0
+)
+```
+
+In the actual test, replace curl with the order submission. Ask Claude to check the user-visible error too. If the count fails, inspect `stubd requests` before cleanup. Body capture is optional and off by default.

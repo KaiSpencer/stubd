@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mock HTTP API"
+  short_description: "Test an app against local HTTP failures and recovery"
+  default_prompt: "Use $mock-http-api to exercise my client against a local rate limit and verify its retries."
