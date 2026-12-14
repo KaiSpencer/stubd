@@ -24,6 +24,8 @@ def start():
     server = subprocess.Popen(
         [
             "llama-server",
+            "--port",
+            "8080",
             "-m",
             "model.gguf",
             "-t",
