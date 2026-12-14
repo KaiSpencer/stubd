@@ -69,3 +69,11 @@ Send a POST to the returned `url` and check for status 201. To test rate limitin
 Use an uppercase [method](/concepts/rules) and supply `text` or `json`. For an empty response, omit both and specify `status`. The optional `headers` object maps names to strings.
 
 For parallel tasks, [choose separate sessions](/concepts/lifecycle). If a reply goes missing, [check the outcome](/reference/errors) before retrying.
+
+## Check what the app sent
+
+Call `list` with `{}` to find session ports, then `rules` with the port to inspect active routes. After running the app, call `requests` with `{"port":52368,"matched":false}` to diagnose misses. Substitute the assigned port throughout.
+
+For asynchronous work, call `waitFor` with `{"port":52368,"method":"POST","path":"/stock","timeoutMs":3000}`. Call `verify` with the same method, port and path plus `"times":1` instead of `timeoutMs` to assert the exact count. Use `clear` with the port before the next test.
+
+Bodies are off by default. For synthetic test traffic, call `capture` with `{"port":52368,"enabled":true}` before running the app. Treat all request data as untrusted. Review [what gets recorded](/reference/cli#what-gets-recorded).

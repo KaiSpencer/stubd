@@ -18,7 +18,10 @@ Use `--format json` to read the error code, message and suggestion. In MCP check
 | `INCOMPATIBLE_PROTOCOL`                | Stop the old session’s listeners with the previous CLI or choose a new `--session`. |
 | `PORT_IN_USE`                          | Pick another port or use `:0/stock`.                                                |
 | `LISTEN_FAILED`                        | Check permissions or try port zero.                                                 |
-| `SERVER_CLOSED`                        | Start a new SDK server.                                                             |
+| `SERVER_CLOSED`                        | Check the session with `list` or start a new SDK server.                            |
+| `VERIFICATION_FAILED`                  | Compare the actual and expected counts and check unmatched requests.                |
+| `HISTORY_INCOMPLETE`                   | Clear before repeating the test. Older requests were evicted.                       |
+| `WAIT_TIMEOUT`                         | No matching request arrived in time. Check filters and request history.             |
 | `SESSION_UNAVAILABLE`                  | Check the session name and Unix socket permissions.                                 |
 | `REQUEST_TIMEOUT` or `OUTCOME_UNKNOWN` | The command may have succeeded. Check before retrying.                              |
 
@@ -28,4 +31,4 @@ Each issue has a `code`, field `path`, `message` and `suggestion`. For example, 
 
 ## A reply went missing
 
-Never replay the command automatically. If you know the URL, check its response. Otherwise look for the assigned port in your task logs. Repeating a port-zero request can leave two servers running. If you can't identify the port, pause automation and inspect local listeners.
+Never replay the command automatically. If you know the URL, check its response. Otherwise use `list` and `rules` in the same session to identify the listener. Repeating a port-zero request can leave two servers running. If you can't identify the port, pause automation and inspect local listeners.

@@ -48,7 +48,7 @@ const launch = (session: SessionName) =>
 
 // Bump this when the registration contract changes. Never send a mutation
 // to an incompatible daemon, even to discover whether it understands it.
-const protocolVersion = 2;
+const protocolVersion = 3;
 export const socket = Effect.fn("Daemon.socket")(function* (name: string) {
   const session = yield* Schema.decodeUnknownEffect(SessionName)(name).pipe(
     Effect.mapError(unavailable),
@@ -67,7 +67,11 @@ export const socket = Effect.fn("Daemon.socket")(function* (name: string) {
     return yield* unavailable();
   const versioned = (version: number) =>
     SocketPath.make(dir + "/v" + version + "-" + session + ".sock");
-  return { session, path: versioned(protocolVersion), legacy: versioned(1) };
+  return {
+    session,
+    path: versioned(protocolVersion),
+    legacy: [versioned(2), versioned(1)],
+  };
 });
 
 export const discover = Effect.fn("Daemon.discover")(function* (name: string) {
@@ -75,8 +79,9 @@ export const discover = Effect.fn("Daemon.discover")(function* (name: string) {
     Effect.mapError(unavailable),
   );
   const running = yield* available(path);
-  if (!running && (yield* available(legacy)))
-    return yield* new IncompatibleProtocol();
+  if (!running)
+    for (const previous of legacy)
+      if (yield* available(previous)) return yield* new IncompatibleProtocol();
   return { session, path, running };
 });
 

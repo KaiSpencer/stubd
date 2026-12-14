@@ -42,6 +42,36 @@ npx stubd get :2222/stock --status 429 --header 'Retry-After: 30' --json '{"erro
 npx stubd delete :2222/stock/42 --status 204
 ```
 
+## Inspect and verify requests
+
+Run these commands in the same session as your mock. Use `:port` for all paths and `:port/` for the root path.
+
+```sh
+npx stubd list
+npx stubd rules :2222
+npx stubd requests :2222 --matched false
+npx stubd requests :2222/stock --method GET --format json
+npx stubd verify :2222/stock --method GET --times 1
+npx stubd wait-for :2222/stock --timeout-ms 3000
+npx stubd clear :2222
+```
+
+`list` shows ports owned by the session. `rules` shows the active methods, paths and response statuses on one listener. SDK servers belong to their own test scopes.
+
+`requests`, `verify` and `wait-for` accept the same optional exact path, uppercase `--method` and `--matched true|false` filters. A rule that returns 404 counts as matched. Use `--matched false` to find unexpected requests.
+
+- `verify` checks the exact count since startup or the last clear, including zero. A mismatch exits 2 with the expected and actual counts.
+- `wait-for` returns the first retained match or waits for one. The timeout defaults to 5000 ms and accepts 1 through 60000 ms. Clear before triggering an action to wait for fresh traffic.
+- `clear` removes history and resets the dropped count. Rules and capture settings stay active. Stopping the listener discards everything.
+
+### What gets recorded
+
+Each listener keeps the last 100 requests in memory in recording order. Each entry includes an ID, arrival time in Unix milliseconds, method, encoded path, headers, match result and response status. The history reports how many earlier entries were dropped. After eviction, exact verification fails with `HISTORY_INCOMPLETE` until you clear history.
+
+Query strings are omitted. Only Accept, Content-Type, Content-Length and User-Agent values are visible. Other values are redacted. Header summaries are capped at 64 entries and 4096 characters. Paths and visible headers can still contain sensitive data.
+
+Use `npx stubd capture :2222 on` **before** sending test traffic to capture bodies. Capture starts off. Valid JSON content up to 64 levels deep is parsed. Other content is returned as UTF-8 text. Bodies over 16 KiB are marked `too-large`. Reading can delay the response by up to two seconds. Failed reads are marked `unavailable`. Treat captured data as untrusted and use synthetic credentials. Anyone with access to the session can inspect it. Use `capture :2222 off` to stop collecting bodies and `clear :2222` to remove prior entries.
+
 ## stop
 
 ```sh
@@ -64,11 +94,11 @@ Pass a concrete `:port` without a path. The action is `stopped` or `absent` if t
 
 ## Flags and environment
 
-| Option                             | Applies to              | Purpose                                   |
-| ---------------------------------- | ----------------------- | ----------------------------------------- |
-| `--format text` or `--format json` | HTTP methods, stop      | Human output or one JSON result on stdout |
-| `--session NAME`                   | HTTP methods, stop, mcp | Select the daemon session                 |
-| `STUBD_SESSION`                    | HTTP methods, stop, mcp | Set the session in the environment        |
+| Option                             | Applies to            | Purpose                                   |
+| ---------------------------------- | --------------------- | ----------------------------------------- |
+| `--format text` or `--format json` | Session commands      | Human output or one JSON result on stdout |
+| `--session NAME`                   | Session commands, mcp | Select the daemon session                 |
+| `STUBD_SESSION`                    | Session commands, mcp | Set the session in the environment        |
 
 Run `npx stubd --help` for version, completions, wizard and logging flags.
 

@@ -23,6 +23,8 @@ curl http://127.0.0.1:2222/stock  # available
 npx stubd get :2222/stock --text sold-out
 curl http://127.0.0.1:2222/stock  # sold-out
 
+npx stubd requests :2222
+npx stubd verify :2222/stock --method GET --times 2
 npx stubd stop :2222
 ```
 
@@ -67,6 +69,8 @@ const status = async () => (await fetch(route.url)).text()
 assert.equal(await status(), "pending")
 await api.get("/orders/42/status", { text: "shipped" })
 assert.equal(await status(), "shipped")
+await api.verify({ method: "GET", path: "/orders/42/status", times: 2 })
+assert.deepEqual(await api.requests({ matched: false }), [])
 ```
 
 See the [JavaScript](https://stubd.vercel.app/guides/javascript) and

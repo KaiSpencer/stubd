@@ -5,6 +5,10 @@ import { Cause, ConfigProvider, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   Diagnostic,
+  inspections,
+  VerificationFailed,
+  WaitTimeout,
+  HistoryIncomplete,
   Disposal,
   OutcomeUnknown,
   ListenerUrl,
@@ -84,6 +88,9 @@ test("typed errors round-trip over the wire with redacted, structured issues", (
     bad,
     new RequestTimeout(),
     new OutcomeUnknown(),
+    new VerificationFailed({ expected: 2, actual: 1 }),
+    new WaitTimeout({ timeoutMs: 100 }),
+    new HistoryIncomplete({ dropped: 1 }),
     new SessionUnavailable(),
     new ServerClosed(),
     new ListenFailed({ port: 80 }),
@@ -163,6 +170,15 @@ test("listener URLs respect bound port and path constraints", () => {
 testEffect(
   "application operations reject invalid commands before dispatch and preserve domain failures",
   Layer.succeed(DaemonClient)({
+    inspect: {
+      list: () => Effect.die("unexpected"),
+      rules: () => Effect.die("unexpected"),
+      requests: () => Effect.die("unexpected"),
+      verify: () => Effect.die("unexpected"),
+      clear: () => Effect.die("unexpected"),
+      capture: () => Effect.die("unexpected"),
+      waitFor: () => Effect.die("unexpected"),
+    },
     register: ({ port }) => Effect.fail(new PortInUse({ port })),
     stop: ({ port }) =>
       Effect.succeed(Disposal.make({ port, action: "absent" })),
@@ -179,6 +195,11 @@ testEffect(
       (yield* Effect.flip(Operations.get({ port: 80, path: "/x", text: "" })))
         ._tag,
     ).toBe("PortInUse");
+    expect(
+      (yield* Effect.flip(
+        Operations.definitions.verify.run({ port: 80, times: -1 }),
+      ))._tag,
+    ).toBe("InvalidTarget");
     expect((yield* Operations.stop({ port: 80 })).action).toBe("absent");
   }),
 );
@@ -249,5 +270,32 @@ test("MCP discovery and decoding agree on methods, status, body and headers", ()
     expect(validate(input), JSON.stringify(input)).toBe(
       decode(input, { onExcessProperty: "error" })._tag === "Some",
     );
+  }
+});
+
+test("inspection discovery agrees with strict operation decoding", () => {
+  const ajv = new Ajv2020();
+  for (const [name, operation] of Object.entries(inspections)) {
+    const tool = tools.find((t) => t.name === name);
+    if (!tool) throw new Error("Missing " + name);
+    const validate = ajv.compile(tool.inputSchema);
+    const decode = Schema.decodeUnknownOption(operation.payload);
+    for (const input of [
+      {},
+      { port: 80 },
+      { port: 0 },
+      { port: 80, method: "GET", path: "/ok", matched: false },
+      { port: 80, path: "/bad?query" },
+      { port: 80, times: 0 },
+      { port: 80, times: -1 },
+      { port: 80, timeoutMs: 60000 },
+      { port: 80, timeoutMs: 60001 },
+      { port: 80, enabled: true },
+      { extra: true },
+    ]) {
+      expect(validate(input), name + " " + JSON.stringify(input)).toBe(
+        decode(input, { onExcessProperty: "error" })._tag === "Some",
+      );
+    }
   }
 });

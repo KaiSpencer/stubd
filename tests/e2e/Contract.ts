@@ -21,6 +21,7 @@ function fixture(driver: Stub, trace: string[]) {
   const stub: Stub & {
     get: (path: string, text: string) => ReturnType<Stub["route"]>;
   } = {
+    history: driver.history,
     get: (path, text) => stub.route("get", path, { text }),
     route: Effect.fn("stub.route")(function* (verb, path, response) {
       trace.push("Register " + verb + " " + path);

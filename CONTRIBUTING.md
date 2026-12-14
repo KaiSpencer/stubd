@@ -200,8 +200,8 @@ Keep the examples executable. The discovery contracts use Ajv to compare
 the emitted JSON Schema with the Effect decoder. Header names must also be
 unique ignoring case, which the runtime enforces across keys.
 
-The v2 session socket carries normalized rules. A live v1 socket in a session
-without a v2 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
+The v3 session socket carries rules and inspection operations. A live v1 or v2 socket in a session
+without a v3 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
 Bump the socket version for incompatible RPC changes and test both registration
 and stop against a legacy peer. Never replay a mutation to discover compatibility.
 
@@ -211,7 +211,7 @@ Use tests/contracts/effect.ts for scoped tests with injectable layers.
 Use Deferred and Fiber for lifecycle ordering and TestClock for deadlines.
 Use the real process journeys for signals, IPC, recovery and installation.
 STUBD_REQUEST_MS defaults to 5000 per RPC and STUBD_IDLE_MS defaults to 500
-between idle checks. Both accept integer milliseconds from 1 through 60000.
+between idle checks. For waitFor, the RPC deadline also includes the requested wait. Both accept integer milliseconds from 1 through 60000.
 The daemon needs two idle checks before shutdown. A failure during discovery yields SESSION_UNAVAILABLE. Once an RPC starts,
 a deadline yields REQUEST_TIMEOUT and a lost reply yields OUTCOME_UNKNOWN.
 Neither triggers a replay. Inspect structured diagnostics without echoing response bodies.

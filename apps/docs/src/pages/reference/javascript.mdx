@@ -48,3 +48,27 @@ Repeated closes share a promise. Once closing starts, new registrations reject w
 - `Rule.encode(rule)` produces serializable data. `Rule.decode(data)` validates and restores it.
 
 These builders are synchronous. See [rules and matching](/concepts/rules) for a round trip through JSON.
+
+## Inspect requests
+
+```ts
+import assert from "node:assert/strict";
+import { stub } from "stubd";
+
+await using api = await stub();
+const route = await api.post("/orders", { status: 201 });
+await api.capture(true);
+await fetch(route.url, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ sku: "abc" }),
+});
+const filter = { method: "POST", path: "/orders" } as const;
+const request = await api.waitFor({ ...filter, timeoutMs: 1000 });
+assert.deepEqual(request.body, { sku: "abc" });
+await api.verify({ ...filter, times: 1 });
+assert.deepEqual(await api.requests({ matched: false }), []);
+await api.clear();
+```
+
+Use `api.requests(filter)` for the retained array or `api.history(filter)` for the array plus `dropped` and `capturing`. Filters are optional. Use `api.rules()` for active rule summaries. See [history limits and capture settings](/reference/cli#what-gets-recorded). Use `verify` for exact counts because array length only reflects retained requests.

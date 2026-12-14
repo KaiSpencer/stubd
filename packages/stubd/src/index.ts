@@ -2,16 +2,36 @@ import { Effect, Exit, Scope } from "effect";
 import {
   ServerClosed,
   type Rule,
-  type RuleError,
+  type RequestFilter,
+  type RecordedRequest,
+  type History,
+  type Verified,
+  type Capturing,
+  type Cleared,
+  type Rules,
   type Port,
   type ListenerUrl,
 } from "#model";
 import { Stubd, type Registration } from "./effect.js";
 
+export type { RequestFilter, RecordedRequest, History } from "#model";
 export { Http, Rule, Response } from "#model";
 import { routes, type Routes } from "./Routes.js";
 export interface StubServer
   extends AsyncDisposable, Routes<Promise<Registration>> {
+  readonly requests: (
+    filter?: RequestFilter,
+  ) => Promise<readonly RecordedRequest[]>;
+  readonly history: (filter?: RequestFilter) => Promise<History>;
+  readonly verify: (
+    filter: RequestFilter & { readonly times: number },
+  ) => Promise<Verified>;
+  readonly waitFor: (
+    filter?: RequestFilter & { readonly timeoutMs?: number },
+  ) => Promise<RecordedRequest>;
+  readonly capture: (enabled: boolean) => Promise<Capturing>;
+  readonly clear: () => Promise<Cleared>;
+  readonly rules: () => Promise<Rules>;
   readonly url: ListenerUrl;
   readonly port: Port;
   readonly use: (rule: Rule.Rule) => Promise<Registration>;
@@ -30,12 +50,21 @@ export function stub(port = 0): Promise<StubServer> {
         Scope.provide(scope),
         Effect.onError(() => release),
       );
-      const run = (operation: Effect.Effect<Registration, RuleError>) =>
+      const run = <A, E>(operation: Effect.Effect<A, E>) =>
         closing
           ? Promise.reject(new ServerClosed())
           : Effect.runPromise(operation);
       return {
         url: server.url,
+        requests: (filter?: RequestFilter) => run(server.requests(filter)),
+        history: (filter?: RequestFilter) => run(server.history(filter)),
+        verify: (filter: RequestFilter & { readonly times: number }) =>
+          run(server.verify(filter)),
+        waitFor: (filter?: RequestFilter & { readonly timeoutMs?: number }) =>
+          run(server.waitFor(filter)),
+        capture: (enabled: boolean) => run(server.capture(enabled)),
+        clear: () => run(server.clear),
+        rules: () => run(server.rules),
         port: server.port,
         use: (rule: Rule.Rule) => run(server.use(rule)),
         ...routes(

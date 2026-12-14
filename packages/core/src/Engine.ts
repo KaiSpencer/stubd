@@ -32,13 +32,13 @@ const evaluate = Behavior.match({
   Static: ({ response }) =>
     Object.freeze(Decision.cases.Respond.make({ response })),
 });
-type Rules = HashMap.HashMap<string, Behavior>;
+type Rules = HashMap.HashMap<string, RuleData>;
 
 const decide = (rules: Rules, request: RequestView): Decision => {
   const [path = ""] = request.target.split("?", 1);
   return Option.match(HashMap.get(rules, key(request.method, path)), {
     onNone: () => unmatched,
-    onSome: evaluate,
+    onSome: (rule) => evaluate(rule.behavior),
   });
 };
 
@@ -46,18 +46,21 @@ const put = (rules: Rules, rule: RuleData): readonly [Change, Rules] => {
   const id = index(rule.match);
   const previous = HashMap.get(rules, id);
   const next = Object.freeze({ ...rule.behavior });
-  if (Option.isSome(previous) && Equal.equals(previous.value, next))
+  if (Option.isSome(previous) && Equal.equals(previous.value.behavior, next))
     return ["unchanged", rules];
   return [
     Option.isNone(previous) ? "created" : "updated",
-    HashMap.set(rules, id, next),
+    HashMap.set(rules, id, {
+      match: Object.freeze({ ...rule.match }),
+      behavior: next,
+    }),
   ];
 };
 
 // Each binding owns an independent scope. A closed binding is a failure,
 // never a miss that an adapter might forward upstream.
 export const make = Effect.gen(function* () {
-  const state = yield* Ref.make(Option.some(HashMap.empty<string, Behavior>()));
+  const state = yield* Ref.make(Option.some(HashMap.empty<string, RuleData>()));
   yield* Effect.addFinalizer(() => Ref.set(state, Option.none()));
   const resolve: Resolve = Effect.fnUntraced(function* (request: RequestView) {
     const rules = yield* Ref.get(state);
@@ -74,5 +77,14 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(action)) return yield* new EngineClosed();
     return action.value;
   });
-  return { register, resolve };
+  const rules = Effect.gen(function* () {
+    const current = yield* Ref.get(state);
+    if (Option.isNone(current)) return yield* new EngineClosed();
+    return Array.from(HashMap.values(current.value), ({ match, behavior }) => ({
+      method: match.method,
+      path: match.path,
+      status: behavior.response.status,
+    }));
+  });
+  return { register, resolve, rules };
 });

@@ -16,7 +16,7 @@ test("CLI idempotent cleanup and idle daemon shutdown", async () => {
   }
   await closed("http://127.0.0.1:" + port);
   expect((await cli.stop(port)).action).toBe("absent");
-  const path = socketDir + "/v2-" + cli.session + ".sock";
+  const path = socketDir + "/v3-" + cli.session + ".sock";
   for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
   expect(existsSync(path)).toBeFalse();
 }, 20000);
@@ -66,7 +66,18 @@ test("agent discovery and machine-readable invocation errors", async () => {
   const { invoke } = shell();
   expect(
     description(await invoke(0, "describe")).tools.map((t) => t.name),
-  ).toEqual(["get", "stub", "stop"]);
+  ).toEqual([
+    "get",
+    "stub",
+    "stop",
+    "list",
+    "rules",
+    "requests",
+    "verify",
+    "waitFor",
+    "clear",
+    "capture",
+  ]);
   const missing = failure(await invoke(2, "get", ":0", "--format", "json"));
   expect(missing.code).toBe("INVALID_COMMAND");
   expect(missing.message).toContain("--text");
@@ -82,7 +93,7 @@ test("agent discovery and machine-readable invocation errors", async () => {
 test("a stale socket from a killed daemon is recoverable", async () => {
   const cli = shell();
   const p = cli.spawn("_daemon", cli.session);
-  const path = socketDir + "/v2-" + cli.session + ".sock";
+  const path = socketDir + "/v3-" + cli.session + ".sock";
   try {
     for (let i = 0; i < 120 && !existsSync(path); i++) await Bun.sleep(20);
     expect(existsSync(path)).toBeTrue();
@@ -213,3 +224,68 @@ test("CLI presents redacted response issues in both output formats", async () =>
   expect(text.err).toContain("Remove the body");
   expect(text.err).not.toContain("private");
 });
+
+test("inspect and verify a session through the CLI", async () => {
+  const cli = shell();
+  const run = (...args: string[]) => cli.invoke(0, ...args, "--format", "json");
+  expect(await run("list")).toMatchObject({ ports: [] });
+  for (const args of [
+    ["verify", ":2222", "--times", "private"],
+    ["requests", ":2222", "--matched", "private"],
+    ["capture", ":2222", "private"],
+  ]) {
+    const error = await cli.invoke(2, ...args, "--format", "json");
+    expect(error).toMatchObject({ code: "INVALID_TARGET" });
+    expect(JSON.stringify(error)).not.toContain("private");
+  }
+  const { url, port } = await cli.get(0, "/hello", "ok");
+  const address = ":" + port;
+  try {
+    expect(await run("list")).toMatchObject({ ports: [port] });
+    expect(await run("rules", address)).toMatchObject({
+      rules: [{ method: "GET", path: "/hello", status: 200 }],
+    });
+    await run("capture", address, "on");
+    await fetch(url, { method: "POST", body: "test" });
+    expect(
+      await run("wait-for", address + "/hello", "--method", "POST"),
+    ).toMatchObject({ request: { body: "test", matched: false } });
+    expect(
+      await run("verify", address, "--matched", "false", "--times", "1"),
+    ).toMatchObject({ count: 1 });
+    expect(
+      await cli.invoke(
+        2,
+        "verify",
+        address,
+        "--times",
+        "0",
+        "--format",
+        "json",
+      ),
+    ).toMatchObject({ code: "VERIFICATION_FAILED", actual: 1 });
+    expect(
+      await cli.invoke(
+        2,
+        "wait-for",
+        address + "/missing",
+        "--timeout-ms",
+        "10",
+        "--format",
+        "json",
+      ),
+    ).toMatchObject({ code: "WAIT_TIMEOUT" });
+    await run("capture", address, "off");
+    expect(await run("clear", address)).toMatchObject({ count: 1 });
+    expect(await run("requests", address)).toMatchObject({
+      requests: [],
+      capturing: false,
+    });
+    expect(await (await fetch(url)).text()).toBe("ok");
+  } finally {
+    await cli.stop(port);
+  }
+  expect(
+    await cli.invoke(2, "requests", address, "--format", "json"),
+  ).toMatchObject({ code: "SERVER_CLOSED" });
+}, 20000);

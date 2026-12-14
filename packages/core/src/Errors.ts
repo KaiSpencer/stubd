@@ -155,11 +155,54 @@ export class OutcomeUnknown extends S.TaggedError<OutcomeUnknown>()(
   }
 }
 
+export class VerificationFailed extends S.TaggedError<VerificationFailed>()(
+  "VerificationFailed",
+  {
+    code: S.tag("VERIFICATION_FAILED"),
+    expected: S.Int,
+    actual: S.Int,
+  },
+) {
+  override get message() {
+    return `Expected ${this.expected} requests, observed ${this.actual}.`;
+  }
+  get suggestion() {
+    return "Inspect requests and unmatched paths.";
+  }
+}
+export class HistoryIncomplete extends S.TaggedError<HistoryIncomplete>()(
+  "HistoryIncomplete",
+  {
+    code: S.tag("HISTORY_INCOMPLETE"),
+    dropped: S.Int,
+  },
+) {
+  override get message() {
+    return `History has dropped ${this.dropped} requests.`;
+  }
+  get suggestion() {
+    return "Clear history before repeating the test.";
+  }
+}
+export class WaitTimeout extends S.TaggedError<WaitTimeout>()("WaitTimeout", {
+  code: S.tag("WAIT_TIMEOUT"),
+  timeoutMs: S.Int,
+}) {
+  override get message() {
+    return `No matching request within ${this.timeoutMs} ms.`;
+  }
+  get suggestion() {
+    return "Inspect requests or increase timeoutMs.";
+  }
+}
 export const StubdError = S.Union([
   InvalidTarget,
   PortInUse,
   ListenFailed,
   ServerClosed,
+  VerificationFailed,
+  HistoryIncomplete,
+  WaitTimeout,
 ]);
 export type StubdError = typeof StubdError.Type;
 export const TransportFailure = S.Union([
