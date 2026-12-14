@@ -1,6 +1,9 @@
 import { Context, Effect, FileSystem, Layer, Schema } from "effect";
 import {
   Disposal,
+  Listeners,
+  ServerClosed,
+  type inspections,
   type Failure,
   StubdError,
   OutcomeUnknown,
@@ -20,9 +23,15 @@ const rejected = Schema.is(StubdError);
 const rpcError = (error: unknown) =>
   rejected(error) ? error : new OutcomeUnknown();
 
+type InspectionClient = {
+  readonly [K in keyof typeof inspections]: (
+    input: (typeof inspections)[K]["payload"]["Type"],
+  ) => Effect.Effect<(typeof inspections)[K]["success"]["Type"], Failure>;
+};
 export class DaemonClient extends Context.Service<
   DaemonClient,
   {
+    readonly inspect: InspectionClient;
     readonly register: (
       input: Register,
     ) => Effect.Effect<Registration, Failure>;
@@ -62,7 +71,35 @@ export class DaemonClient extends Context.Service<
           },
           Effect.provideService(FileSystem.FileSystem, fs),
         );
-        return DaemonClient.of({ register, stop });
+        const inspect = <A, E>(
+          call: (client: Effect.Success<typeof connect>) => Effect.Effect<A, E>,
+          extraMs = 0,
+          absent?: A,
+        ) =>
+          Effect.gen(function* () {
+            const { path, running } = yield* discover(name);
+            if (!running) return absent ?? (yield* new ServerClosed());
+            return yield* Effect.flatMap(connect, call).pipe(
+              Effect.provide(ipcClient(path)),
+              Effect.scoped,
+              Effect.mapError(rpcError),
+              bounded(requestMs + extraMs),
+            );
+          }).pipe(Effect.provideService(FileSystem.FileSystem, fs));
+        return DaemonClient.of({
+          register,
+          stop,
+          inspect: {
+            list: () =>
+              inspect((c) => c.list({}), 0, Listeners.make({ ports: [] })),
+            rules: (i) => inspect((c) => c.rules(i)),
+            requests: (i) => inspect((c) => c.requests(i)),
+            verify: (i) => inspect((c) => c.verify(i)),
+            waitFor: (i) => inspect((c) => c.waitFor(i), i.timeoutMs ?? 5000),
+            clear: (i) => inspect((c) => c.clear(i)),
+            capture: (i) => inspect((c) => c.capture(i)),
+          },
+        });
       }),
     );
 }

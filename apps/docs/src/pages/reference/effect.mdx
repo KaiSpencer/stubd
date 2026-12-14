@@ -32,3 +32,9 @@ The `Registered` result carries the bound `port`, full route `url` and `action` 
 | `StubdError` | All of the above                             |
 
 Use `Effect.catchTag` to handle a specific failure, such as `PortInUse`. Interruption and defects are separate.
+
+## Request history
+
+Use the [JavaScript filters and capture settings](/reference/javascript#inspect-requests) with `yield* api.capture(true)`, `yield* api.requests()`, `yield* api.history()`, `yield* api.verify({ times: 1 })` and `yield* api.waitFor({ path: "/stock" })`. Read rules with `yield* api.rules` and reset history with `yield* api.clear`.
+
+`verify` can also fail with `VerificationFailed` or `HistoryIncomplete`. A wait that expires fails with `WaitTimeout`. Closing the scope releases pending waits with `ServerClosed`.

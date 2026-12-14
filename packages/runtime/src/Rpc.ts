@@ -8,7 +8,23 @@ export const host = Effect.gen(function* () {
   const handle = yield* RpcServer.toHttpEffect(Api).pipe(
     Effect.provide(
       Layer.merge(
-        Api.toLayer({ register: session.register, stop: session.stop }),
+        Api.toLayer({
+          register: session.register,
+          stop: session.stop,
+          list: () => session.list,
+          rules: ({ port }) =>
+            Effect.flatMap(session.listener(port), (s) => s.rules),
+          clear: ({ port }) =>
+            Effect.flatMap(session.listener(port), (s) => s.clear),
+          capture: ({ port, ...input }) =>
+            Effect.flatMap(session.listener(port), (s) => s.capture(input)),
+          requests: ({ port, ...input }) =>
+            Effect.flatMap(session.listener(port), (s) => s.requests(input)),
+          verify: ({ port, ...input }) =>
+            Effect.flatMap(session.listener(port), (s) => s.verify(input)),
+          waitFor: ({ port, ...input }) =>
+            Effect.flatMap(session.listener(port), (s) => s.waitFor(input)),
+        }),
         RpcSerialization.layerJson,
       ),
     ),

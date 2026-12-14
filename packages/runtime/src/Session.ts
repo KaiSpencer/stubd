@@ -12,6 +12,8 @@ import {
 } from "effect";
 import {
   Disposal,
+  Listeners,
+  ServerClosed,
   type Register,
   type RuleData,
   type Port,
@@ -34,6 +36,10 @@ export class Session extends Context.Service<
       input: Register,
     ) => Effect.Effect<Registration, StubdError>;
     readonly stop: (input: Stop) => Effect.Effect<Disposal>;
+    readonly list: Effect.Effect<typeof Listeners.Type>;
+    readonly listener: (
+      port: Port,
+    ) => Effect.Effect<Entry["server"], ServerClosed>;
     readonly empty: Effect.Effect<boolean>;
   }
 >()("@stubd/runtime/Session") {
@@ -120,7 +126,25 @@ export class Session extends Context.Service<
             }),
           ),
         );
+      // Pin this listener instance under the port lock. A wait must never
+      // block stop or follow a subsequent binding of the same port.
+      const listener = (port: Port) =>
+        locked(
+          port,
+          Effect.gen(function* () {
+            const entry = HashMap.get(yield* Ref.get(listeners), port);
+            if (Option.isNone(entry)) return yield* new ServerClosed();
+            return entry.value.server;
+          }),
+        );
+      const list = Effect.map(Ref.get(listeners), (entries) =>
+        Listeners.make({
+          ports: Array.from(HashMap.keys(entries)).sort((a, b) => a - b),
+        }),
+      );
       return Session.of({
+        listener,
+        list,
         register,
         stop,
         empty: Effect.map(Ref.get(listeners), HashMap.isEmpty),

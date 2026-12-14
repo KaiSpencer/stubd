@@ -2,6 +2,20 @@ import { Effect, Schema as S, SchemaIssue } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
   Failure,
+  VerificationFailed,
+  HistoryIncomplete,
+  WaitTimeout,
+  Filter,
+  Wait,
+  Verify,
+  Capture,
+  History,
+  Rules,
+  Verified,
+  Observed,
+  Cleared,
+  Capturing,
+  Listeners,
   StubdError,
   PortInUse,
   ListenFailed,
@@ -30,6 +44,9 @@ export * from "./Model";
 
 const detail = { message: S.NonEmptyString, suggestion: S.NonEmptyString };
 export const Diagnostic = S.Union([
+  S.Struct({ ...VerificationFailed.fields, ...detail }),
+  S.Struct({ ...HistoryIncomplete.fields, ...detail }),
+  S.Struct({ ...WaitTimeout.fields, ...detail }),
   S.Struct({ ...InvalidTarget.fields, ...detail }),
   S.Struct({ ...PortInUse.fields, ...detail }),
   S.Struct({ ...ListenFailed.fields, ...detail }),
@@ -79,7 +96,7 @@ export const invalid = (error: S.SchemaError) =>
       }
     }),
   });
-const strict = { errors: "all", onExcessProperty: "error" } as const;
+export const strict = { errors: "all", onExcessProperty: "error" } as const;
 const SdkRule = S.Struct({
   method: Method,
   path: Path,
@@ -128,7 +145,37 @@ export const stopTarget = Effect.fnUntraced(function* (raw: string) {
   );
   return { port };
 });
+export const inspections = {
+  list: {
+    payload: S.Record(S.String, S.Never),
+    success: Listeners,
+    error: S.Never,
+  },
+  rules: { payload: Stop, success: Rules, error: StubdError },
+  clear: { payload: Stop, success: Cleared, error: StubdError },
+  capture: {
+    payload: S.Struct({ ...Stop.fields, ...Capture.fields }),
+    success: Capturing,
+    error: StubdError,
+  },
+  requests: {
+    payload: S.Struct({ ...Stop.fields, ...Filter.fields }),
+    success: History,
+    error: StubdError,
+  },
+  verify: {
+    payload: S.Struct({ ...Stop.fields, ...Verify.fields }),
+    success: Verified,
+    error: StubdError,
+  },
+  waitFor: {
+    payload: S.Struct({ ...Stop.fields, ...Wait.fields }),
+    success: Observed,
+    error: StubdError,
+  },
+};
 export const operations = {
+  ...inspections,
   get: { payload: Get, success: Registration, error: StubdError },
   stub: { payload: Stub, success: Registration, error: StubdError },
   stop: { payload: Stop, success: Disposal, error: S.Never },
@@ -136,4 +183,11 @@ export const operations = {
 export const Api = RpcGroup.make(
   Rpc.make("register", { ...operations.stub, payload: Register }),
   Rpc.make("stop", operations.stop),
+  Rpc.make("list", inspections.list),
+  Rpc.make("rules", inspections.rules),
+  Rpc.make("clear", inspections.clear),
+  Rpc.make("capture", inspections.capture),
+  Rpc.make("requests", inspections.requests),
+  Rpc.make("verify", inspections.verify),
+  Rpc.make("waitFor", inspections.waitFor),
 );

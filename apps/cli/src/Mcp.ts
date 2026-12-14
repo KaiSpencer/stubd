@@ -19,6 +19,8 @@ const tool = <K extends Name>(name: K) => {
     success: op.success,
     failure: Diagnostic,
   })
+    .annotate(Tool.Readonly, op.readOnly)
+    .annotate(Tool.Destructive, !op.readOnly)
     .annotate(Tool.OpenWorld, false)
     .annotate(Tool.Idempotent, op.idempotent);
 };

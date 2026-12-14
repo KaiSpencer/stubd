@@ -4,7 +4,7 @@ import { type shell, socketDir } from "./shell";
 // Retain a process handle even when the command's reply is lost. Startup
 // and idle exit are exercised separately using the ordinary detached CLI.
 export async function ownDaemon(cli: ReturnType<typeof shell>) {
-  const path = socketDir + "/v2-" + cli.session + ".sock";
+  const path = socketDir + "/v3-" + cli.session + ".sock";
   const child = cli.spawn("_daemon", cli.session);
   const stderr = new Response(child.stderr).text();
   const close = async () => {
