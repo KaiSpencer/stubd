@@ -1,25 +1,26 @@
 # Sessions and ports
 
-The process that creates a listener determines how long it lives. Choose the owner before you decide how to clean up.
+A port tells your app where to send requests. A session tells stubd which servers you control.
 
-| Interface   | Owner                         | Release                              |
-| ----------- | ----------------------------- | ------------------------------------ |
-| CLI and MCP | Local daemon for the session  | `stop` with the assigned port        |
-| JavaScript  | Server in the calling process | `await using` or `await api.close()` |
-| Effect      | Server in the calling process | Close its Effect scope               |
+## CLI and MCP
 
-## Share a session
+By default, the CLI and MCP share a session called `default`. You can start a mock in your terminal and ask an agent to change it.
 
-A shell and an MCP client using the same session can update each other's routes. Set `STUBD_SESSION` or supply `--session`. The default is `default`. Use 1–40 letters, digits, underscores or hyphens.
+For independent tasks, set `STUBD_SESSION` or pass `--session`. Use the same name for setup and cleanup.
 
-Rules stay in memory after a CLI command exits or an MCP client disconnects. The daemon exits when its last listener stops. Stopping a port releases all paths on that listener. There is no per-path stop.
+```sh
+npx stubd get :2222/stock --text available --session shop
+npx stubd stop :2222 --session shop
+```
 
-## Allocate a port
+Names accept 1–40 letters, digits, underscores or hyphens. Each session's daemon keeps serving responses until you stop its last port.
 
-Use `:0/stock` to ask the operating system for a free port. Save the returned number immediately. Use that number for every additional route, update and stop. A second port-zero request opens a second server.
+## Choosing a port
 
-Sessions separate ownership. They still share the machine's port space. Two sessions cannot both bind `127.0.0.1:2222`. A stop in the wrong session can report `absent` while the original listener still responds.
+- Use a fixed port when your app expects a known URL.
+- Use `:0/stock` for a free port. Save the returned port for edits and cleanup. Each `:0` starts a new server.
+- Separate sessions still need different ports. Servers listen on `127.0.0.1`, so run your client in the same network environment.
 
-## Keep fixtures local
+## Tests
 
-Listeners bind to `127.0.0.1`. A client in another container may have its own loopback interface. Run the client and stub in the same network namespace. Other local processes can read the responses, so keep credentials and real customer data out of fixtures.
+The SDK owns its server inside the test process. JavaScript closes it with `await using` or `await api.close()`. Effect closes it when the scope ends. The CLI cannot stop an SDK server.

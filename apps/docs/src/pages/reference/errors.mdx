@@ -1,29 +1,24 @@
-# Errors and troubleshooting
+# Troubleshooting
 
-First check whether the command failed or the HTTP request reached a running listener. An HTTP 404 means the listener answered but no rule matched that method and path.
+## The request failed
 
-## Operation failures
+- **404** — Check the [method, case and trailing slash](/concepts/rules).
+- **Connection refused** — Use `127.0.0.1` and the assigned port. Check that the test hasn't closed the server.
+- **Stop says absent but curl works** — Check which [session or test](/concepts/lifecycle) started the server.
 
-With `--format json`, inspect the failure's `code`, `message` and `suggestion`. Invalid targets also carry field issues. In MCP check `isError`. In Effect match the [typed error tag](/reference/effect).
+## The command failed
 
-| Code                  | What to do                                                                                          |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| `INVALID_TARGET`      | Check the field in `issues`. Use `:0/stock` for allocation and a real port without a path for stop. |
-| `PORT_IN_USE`         | Choose port zero or release the port if you own it.                                                 |
-| `LISTEN_FAILED`       | Check local permissions and try an unprivileged port.                                               |
-| `SERVER_CLOSED`       | Open a fresh SDK server and keep requests inside its scope.                                         |
-| `SESSION_UNAVAILABLE` | Check the session name and local Unix socket permissions.                                           |
-| `REQUEST_TIMEOUT`     | The daemon missed the deadline. Check what changed before acting.                                   |
-| `OUTCOME_UNKNOWN`     | The reply was lost or invalid. The operation may have succeeded.                                    |
+Use `--format json` to read the error code, message and suggestion. In MCP check `isError`. In Effect match the [error tag](/reference/effect).
+
+| Code                                   | What to do                                                      |
+| -------------------------------------- | --------------------------------------------------------------- |
+| `INVALID_TARGET`                       | Check `issues`. Use `:2222/stock` for get and `:2222` for stop. |
+| `PORT_IN_USE`                          | Pick another port or use `:0/stock`.                            |
+| `LISTEN_FAILED`                        | Check permissions or try port zero.                             |
+| `SERVER_CLOSED`                        | Start a new SDK server.                                         |
+| `SESSION_UNAVAILABLE`                  | Check the session name and Unix socket permissions.             |
+| `REQUEST_TIMEOUT` or `OUTCOME_UNKNOWN` | The command may have succeeded. Check before retrying.          |
 
 ## A reply went missing
 
-Do **not** automatically replay the command. For a known port, inspect the route from the same machine and check whether it already serves the intended response. Stop only a listener you own, using the original session.
-
-If a port-zero registration lost its reply, a retry could leave two listeners running. Check your task logs for an assigned port. If you cannot identify it, pause automation and inspect the local process and socket state. The CLI has no list command.
-
-## A request failed
-
-- **404** — Compare the method, case and trailing slash against the [registered path](/concepts/rules).
-- **Connection refused** — Check the assigned port, use `127.0.0.1`, and confirm that the test scope is still open.
-- **Stop returned absent but curl works** — Check the original [session and owner](/concepts/lifecycle). The CLI cannot stop an in-process SDK listener.
+Never replay the command automatically. If you know the URL, check its response. Otherwise look for the assigned port in your task logs. Repeating a port-zero request can leave two servers running. If you can't identify the port, pause automation and inspect local listeners.

@@ -1,36 +1,32 @@
-# Stub an HTTP endpoint
+# Point your app at a mock
 
-Test how checkout handles an item selling out without changing real inventory. This example assumes your app reads the stock service's base URL from `STOCK_URL` and requests `/stock`.
+Test how your app handles an item selling out without changing real inventory. Suppose it reads a base URL from `STOCK_URL` and requests `/stock`.
 
-## Give the client a local base URL
-
-From the stubd checkout, register two paths on the same port.
+## Start the app with a local URL
 
 ```sh
-export STUBD_SESSION=shop-$$
-bun run dev get :2222/stock --text available
-bun run dev get :2222/health --text ok
+npx stubd get :2222/stock --text available
 export STOCK_URL=http://127.0.0.1:2222
-curl "$STOCK_URL/health"
 curl "$STOCK_URL/stock"
 ```
 
-Launch your app with that environment variable. If you use another terminal, export the same `STOCK_URL` there. Point the client at the base URL only if it appends the path itself.
+Start your app in this shell so it inherits `STOCK_URL`. Use your app's own setting if it has a different name.
 
-## Exercise the empty state
+## Sell the item out
+
+In another terminal, run:
 
 ```sh
-bun run dev get :2222/stock --text sold-out
-curl "$STOCK_URL/stock?sku=42"
+npx stubd get :2222/stock --text sold-out
 ```
 
-Refresh the app. It should read `sold-out`. The query doesn't select a different rule, so every SKU gets the same answer. Use separate [paths](/concepts/rules) if your client needs different fixtures.
+Refresh your app. It should now show the sold-out state. [Query strings are ignored](/concepts/rules), so every SKU gets the same answer.
 
-## Restore the app
+## Clean up
+
+Stop your app and run these commands in the original shell.
 
 ```sh
-bun run dev stop :2222
+npx stubd stop :2222
 unset STOCK_URL
 ```
-
-Restart any process that inherited the local URL. Both routes disappear together. If you need to stop them independently, put them on separate ports.

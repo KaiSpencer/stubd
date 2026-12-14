@@ -1,38 +1,31 @@
 # Installation
 
-Start from the [stubd repository](https://github.com/KaiSpencer/stubd). The development build produces a local CLI and an SDK tarball. You can use the shell examples without installing a global command.
+## CLI and MCP
 
-## Prepare the checkout
-
-Use macOS or Linux with Git, Node.js 26 and npm. The CLI and MCP server use Unix sockets. Windows support is unverified.
+Use `npx` with Node.js and npm. It downloads stubd on first use.
 
 ```sh
-git clone https://github.com/KaiSpencer/stubd.git
-cd stubd
-npm install --prefix .tools "bun@$(cat .bun-version)"
-export PATH="$PWD/.tools/node_modules/.bin:$PATH"
-bun --revision
-bun install --frozen-lockfile
-bun run dev --version
+npx stubd --help
 ```
 
-The repository pins a dated Bun canary. Check that the revision ends in `+174554cc2` even if the version banner differs. Repeat the PATH export in new shells from the checkout root.
+Follow the [CLI quickstart](/quickstart) or [connect an MCP client](/guides/agents).
 
-Ready to serve a response? Follow the [quickstart](/quickstart).
-
-## Use the SDK in another project
-
-Build once in the checkout, then install the tarball in your test project. Rebuild and reinstall after changing stubd.
+If you use stubd often, install it globally and replace `npx stubd` with `stubd`.
 
 ```sh
-bun run build:local
-archive="$PWD/dist/stubd.tgz"
-cd /path/to/your/project
-npm install --save-dev "$archive"
+npm install -g stubd
 ```
 
-For the [Effect guide](/guides/effect), also install `effect@4.2.1` as a direct dependency. The examples use ES modules and run on Node 26 or the pinned Bun. Save TypeScript examples as `stock.mts` and run `node stock.mts`.
+## Tests
 
-## Use the standalone CLI
+In your project, install the [JavaScript SDK](/guides/javascript) as a dev dependency.
 
-The same build creates `dist/stubd`. Substitute `./dist/stubd` for `bun run dev` in the shell guides. Use an absolute executable path when a tool starts outside the checkout.
+```sh
+npm install -D stubd
+```
+
+For [Effect tests](/guides/effect), also install `effect@4.2.1`.
+
+## Compatibility
+
+The examples use Node.js 26. The CLI and MCP use Unix sockets on macOS and Linux. Windows support is unverified.

@@ -1,8 +1,6 @@
 # Test with Effect
 
-[Install the SDK and Effect](/installation). Put listener acquisition and the client request in one scope so the port stays open until the response body has been read.
-
-## Run a scoped check
+Run `npm install -D stubd effect@4.2.1`. Save this as `stock.mts` and run `node stock.mts` with Node.js 26.
 
 ```ts
 import assert from "node:assert/strict";
@@ -23,10 +21,6 @@ const check = Effect.gen(function* () {
 await Effect.runPromise(Effect.scoped(check));
 ```
 
-`Stubd.make()` chooses a free port. When the scope exits, Effect releases the listener on success, failure or interruption. Returning the URL from a closed scope leaves the caller with a dead endpoint.
+`Stubd.make()` chooses a free port. Read the response before leaving the scope. Effect closes the server on success, failure or interruption.
 
-## Integrate with an existing suite
-
-Yield the check directly in a scoped Effect test. The last line above is the standalone program boundary. Keep the scope per test when running concurrently.
-
-If a specific port is required, pass it to `Stubd.make(port)`. Handle `PortInUse` at acquisition and keep HTTP client failures separate from [registration errors](/reference/effect).
+In an existing scoped test, use `yield* check` instead of starting another runtime. See the [Effect SDK](/reference/effect) for typed errors.

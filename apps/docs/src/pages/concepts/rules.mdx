@@ -1,10 +1,6 @@
 # Rules and matching
 
-A rule pairs an exact GET path with a text response. Within one listener the path identifies the rule. Changing the text replaces the response for subsequent requests.
-
-## Which requests match?
-
-With `/stock` registered, the server compares the path it receives.
+A rule gives one GET path a text response. Register the same path on the same port to change the response.
 
 | Request             | Result | Reason           |
 | ------------------- | ------ | ---------------- |
@@ -17,6 +13,8 @@ With `/stock` registered, the server compares the path it receives.
 Start the registered path with a single slash. Omit query strings, fragments and dot segments such as `/a/../b`. Percent-encode spaces and Unicode, for example `/red%20shoes`. Clients may normalize paths before sending them.
 
 ## Reuse a rule
+
+With the [SDK installed](/installation), you can save a rule and load it in another test.
 
 ```ts
 import assert from "node:assert/strict";

@@ -1,10 +1,6 @@
 # Test with JavaScript and TypeScript
 
-[Install the SDK](/installation) in your test project. This test exercises a client's URL construction and response parsing through a real HTTP connection.
-
-## Test a change in stock
-
-Save as `stock.test.mts` and run `node --test stock.test.mts`.
+Run `npm install -D stubd`. Save this as `stock.test.mts` and run `node --test stock.test.mts` with Node.js 26.
 
 ```ts
 import assert from "node:assert/strict";
@@ -27,10 +23,8 @@ test("checkout follows stock changes", async () => {
 });
 ```
 
-For plain JavaScript remove `: string` and save as `stock.test.mjs`. Checking the status first prevents an accidental 404 from passing the sold-out assertion.
+For JavaScript, remove `: string` and use `stock.test.mjs`.
 
-## Keep cleanup in the test
+Check the status first so a 404 can't pass as sold out. `await using` closes the server even when an assertion fails. You can also call `await api.close()` in a `finally` block.
 
-`await using` closes the server when the callback exits, including when an assertion throws. If your toolchain lacks async disposal, call `await api.close()` in a `finally` block.
-
-Use [reusable rules](/concepts/rules) to share the setup across tests and [separate listeners](/guides/parallel) to keep their responses independent.
+Next, [reuse a rule](/concepts/rules) or [run tests in parallel](/guides/parallel).

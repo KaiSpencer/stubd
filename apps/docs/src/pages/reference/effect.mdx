@@ -1,6 +1,6 @@
 # Effect SDK
 
-Import `Stubd` from `stubd/effect`. The module also exports the types `Server`, `Registration`, `BindError`, `RuleError` and `StubdError`.
+Import `Stubd` and its types from `stubd/effect`.
 
 ## Stubd.make(port = 0)
 
@@ -29,4 +29,4 @@ The `Registered` result carries the bound `port`, full route `url` and `action` 
 | `RuleError`  | `InvalidTarget`, `ServerClosed`              |
 | `StubdError` | All of the above                             |
 
-Use `Effect.catchTag` for a specific recoverable failure. For example, a test that allows any port can handle `PortInUse` by acquiring a fresh listener with `Stubd.make()`. If the app requires a fixed port, surface the conflict instead. Interruption and defects are separate from these errors.
+Use `Effect.catchTag` to handle a specific failure, such as `PortInUse`. Interruption and defects are separate.

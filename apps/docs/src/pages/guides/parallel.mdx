@@ -1,8 +1,6 @@
 # Run tests in parallel
 
-Two tests can both own `/stock` and return different answers. Give each one a fresh listener so test ordering cannot change the result.
-
-## One port per test
+Give each test its own server. Both can use `/stock` without overwriting each other's responses.
 
 ```ts
 import assert from "node:assert/strict";
@@ -19,22 +17,14 @@ async function check(text: string) {
 await Promise.all([check("available"), check("sold-out")]);
 ```
 
-The operating system allocates each port as the listener opens. There's no gap between checking whether a port is free and binding it.
+`stub()` asks the operating system for a free port. Use the returned URL in each test.
 
-## One session per worker
+## Shell jobs
 
-For shell jobs, give each worker a unique session and request port zero once. This example uses `jq` to keep the assigned port for cleanup.
+Give each worker a unique [session](/concepts/lifecycle). Request port zero once.
 
 ```sh
-(
-  set -eu
-  export STUBD_SESSION=worker-$$
-  result=$(bun run dev get :0/stock --text available --format json)
-  port=$(printf '%s' "$result" | jq -er .port)
-  trap 'bun run dev stop ":${port}"' EXIT
-  curl -fsS "http://127.0.0.1:$port/stock"
-  bun run dev get ":$port/stock" --text sold-out
-)
+npx stubd get :0/stock --text available --session worker-1 --format json
 ```
 
-Use a job-specific ID if several workers share the same shell PID. A second `:0` creates another listener. If the first reply goes missing, [check the outcome](/reference/errors) before continuing.
+Save the returned port. If it's 52368, clean up with `npx stubd stop :52368 --session worker-1`. A second request for port zero starts another server.
