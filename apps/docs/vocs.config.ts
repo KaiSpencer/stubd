@@ -3,7 +3,7 @@ import { defineConfig } from "vocs/config";
 export default defineConfig({
   title: "stubd",
   description:
-    "HTTP mocking for developers and coding agents. Set local responses with the CLI, TypeScript SDK or MCP.",
+    "Mock APIs in one command. Create local HTTP endpoints and change responses from your terminal, in your tests or through a coding agent with MCP.",
   accentColor: "light-dark(#4545cf, #a8b4ff)",
   iconUrl: "/loop.svg",
   socials: [{ icon: "github", link: "https://github.com/KaiSpencer/stubd" }],

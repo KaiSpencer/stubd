@@ -1,14 +1,17 @@
 # stubd
 
-**HTTP mocking for developers and coding agents.**
+**Mock APIs in one command.**
 
-stubd is a local HTTP mocking framework. Define responses from your terminal, in
-your tests or through a coding agent. Your app makes real HTTP requests, and you
-control what comes back.
+stubd gives your app a local HTTP endpoint. You control what comes back.
+Test how your app handles empty results, rate limits and server errors
+without depending on a live API.
+
+Change responses on the fly from your terminal, in your tests or through
+a coding agent with MCP.
 
 [Documentation](https://stubd.vercel.app/) · [Quickstart](https://stubd.vercel.app/quickstart) · [Agent setup](https://stubd.vercel.app/guides/agents)
 
-## Try it with Node.js and npm
+## Mock an endpoint
 
 Use Node.js on macOS or Linux (tested on Node 26). Run the commands below
 with `npx`, or install once with `npm install -g stubd` and use `stubd` directly.
