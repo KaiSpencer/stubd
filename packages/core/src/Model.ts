@@ -2,14 +2,9 @@ import * as Http from "./Http.js";
 import * as Response from "./Response.js";
 import * as Rule from "./Rule.js";
 import { Schema as S } from "effect";
-import {
-  Change,
-  ResponseBody,
-  Path,
-  Method,
-  RuleData,
-  validResponse,
-} from "./RuleData.js";
+import { Change, Path, Method, RuleData } from "./RuleData.js";
+import { ResponseBody, validResponse } from "./ResponseInput.js";
+export * from "./ResponseInput.js";
 export * from "./RuleData.js";
 export * from "./Errors.js";
 export const Port = S.Int.check(

@@ -1,3 +1,4 @@
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { expect, test } from "bun:test";
 import { Cause, ConfigProvider, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -180,66 +181,70 @@ testEffect(
   }),
 );
 
-test("stub discovery describes methods, status limits, bodies and header constraints", () => {
-  const stubTool = tools.find((t) => t.name === "stub")!;
-  expect(stubTool.inputSchema).toMatchObject({
-    required: ["port", "path", "method"],
-    properties: {
-      method: {
-        enum: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
-      },
-      status: { type: "integer", minimum: 200, maximum: 599 },
-      text: { type: "string" },
-      json: {},
-    },
-    allOf: [
-      {
-        oneOf: [
-          { required: ["status"] },
-          {
-            properties: {
-              status: { not: { enum: [204, 205, 304] } },
-              method: { not: { const: "HEAD" } },
-            },
-          },
-        ],
-      },
-    ],
-  });
-  const {
-    properties: { headers },
-  } = Schema.decodeUnknownSync(
-    Schema.Struct({
-      properties: Schema.Struct({
-        headers: Schema.Struct({
-          propertyNames: Schema.Struct({
-            pattern: Schema.String,
-            not: Schema.Struct({ pattern: Schema.String }),
-          }),
-          additionalProperties: Schema.Struct({ pattern: Schema.String }),
-        }),
-      }),
-    }),
-  )(stubTool.inputSchema);
-  const allowed = new RegExp(headers.propertyNames.pattern, "u");
-  const blocked = new RegExp(headers.propertyNames.not.pattern, "u");
-  const value = new RegExp(headers.additionalProperties.pattern, "u");
-  for (const [key, v] of [
-    ["X-Item", "ok"],
-    ["bad name", "v"],
-    ["Content-Length", "123"],
-    ["TRANSFER-Encoding", "chunked"],
-    ["X-Item", "one\r\ntwo"],
-  ] as const) {
-    const input = {
-      port: 0,
-      path: "/",
-      method: "GET",
-      json: null,
-      headers: { [key]: v },
-    };
-    expect(allowed.test(key) && !blocked.test(key) && value.test(v)).toBe(
-      Schema.is(operations.stub.payload)(input),
+test("MCP discovery and decoding agree on methods, status, body and headers", () => {
+  const tool = tools.find((t) => t.name === "stub")!;
+  const validate = new Ajv2020({ strictTypes: false }).compile(
+    tool.inputSchema,
+  );
+  const decode = Schema.decodeUnknownOption(operations.stub.payload);
+  for (const method of [
+    "GET",
+    "HEAD",
+    "POST",
+    "PATCH",
+    "PUT",
+    "DELETE",
+    "OPTIONS",
+    "TRACE",
+  ]) {
+    for (const status of [
+      undefined,
+      199,
+      200,
+      204,
+      205,
+      304,
+      429,
+      599,
+      600,
+      200.5,
+    ]) {
+      for (const body of [
+        {},
+        { json: null },
+        { text: "" },
+        { text: "ok", json: false },
+        { json: [1, { ok: true }] },
+        { json: "hi" },
+        { text: 2 },
+      ]) {
+        const input = {
+          method,
+          port: 0,
+          path: "/",
+          ...body,
+          ...(status === undefined ? {} : { status }),
+        };
+        expect(validate(input), JSON.stringify(input)).toBe(
+          decode(input, { onExcessProperty: "error" })._tag === "Some",
+        );
+      }
+    }
+  }
+  for (const headers of [
+    { "X-Item": "ok" },
+    { "bad name": "v" },
+    { "Content-Length": "123" },
+    { "TRANSFER-Encoding": "chunked" },
+    { "Content-Encoding": "gzip" },
+    { "X-Item": "one\r\ntwo" },
+    { "Content-Type": " \t " },
+    { "Content-Type": "application/custom" },
+    { X: false },
+  ]) {
+    const input = { method: "GET", port: 0, path: "/", json: null, headers };
+    expect(validate(input), JSON.stringify(input)).toBe(
+      decode(input, { onExcessProperty: "error" })._tag === "Some",
     );
   }
 });

@@ -14,7 +14,7 @@ test("CLI idempotent cleanup and idle daemon shutdown", async () => {
   await closed("http://127.0.0.1:" + port);
   expect((await cli.stop(port)).action).toBe("absent");
   const path =
-    "/tmp/stubd-" + process.getuid!() + "/v1-" + cli.session + ".sock";
+    "/tmp/stubd-" + process.getuid!() + "/v2-" + cli.session + ".sock";
   for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
   expect(existsSync(path)).toBeFalse();
 }, 20000);
@@ -80,7 +80,7 @@ test("a stale socket from a killed daemon is recoverable", async () => {
   const cli = shell();
   const p = cli.spawn("_daemon", cli.session);
   const path =
-    "/tmp/stubd-" + process.getuid!() + "/v1-" + cli.session + ".sock";
+    "/tmp/stubd-" + process.getuid!() + "/v2-" + cli.session + ".sock";
   try {
     for (let i = 0; i < 120 && !existsSync(path); i++) await Bun.sleep(20);
     expect(existsSync(path)).toBeTrue();
@@ -99,6 +99,14 @@ test("a stale socket from a killed daemon is recoverable", async () => {
 test("an agent can use only describe examples to allocate, probe and clean up", async () => {
   const { invoke, stop } = shell();
   const { cli } = await invoke(0, "describe");
+  const post = await invoke(0, ...cli.post);
+  try {
+    const reply = await fetch(post.url, { method: "POST", body: "incoming" });
+    expect(reply.status).toBe(201);
+    expect(await reply.json()).toEqual({ id: 1 });
+  } finally {
+    await stop(post.port);
+  }
   const result = await invoke(0, ...cli.get);
   try {
     expect(await (await fetch(result.url)).text()).toBe("hello");
@@ -152,4 +160,45 @@ test("response flag errors omit payloads and never register a route", async () =
     expect(JSON.stringify(result)).not.toContain("private");
     expect(["INVALID_COMMAND", "INVALID_TARGET"]).toContain(result.code);
   }
+});
+
+test("CLI presents redacted response issues in both output formats", async () => {
+  const cli = shell();
+  for (const [code, ...flags] of [
+    ["BODY_NOT_ALLOWED", "--json", "null", "--status", "204"],
+    ["INVALID_STATUS", "--status", "private"],
+    ["CONFLICTING_BODY_TYPES", "--text", "private", "--json", "0"],
+    [
+      "RESERVED_HEADER",
+      "--header",
+      "Content-Encoding: gzip",
+      "--text",
+      "private",
+    ],
+    ["INVALID_HEADER", "--header", "Content-Type:   ", "--text", "private"],
+  ] as const) {
+    const result = await cli.invoke(
+      2,
+      "get",
+      ":0",
+      ...flags,
+      "--format",
+      "json",
+    );
+    expect(result.issues[0].code).toBe(code);
+    expect(result.issues[0].suggestion).toBeTruthy();
+    expect(JSON.stringify(result)).not.toContain("private");
+  }
+  const text = await cli.run(
+    "get",
+    ":0",
+    "--text",
+    "private",
+    "--status",
+    "204",
+  );
+  expect(text.status).toBe(2);
+  expect(text.err).toContain("BODY_NOT_ALLOWED");
+  expect(text.err).toContain("Remove the body");
+  expect(text.err).not.toContain("private");
 });

@@ -3,6 +3,8 @@ import { Cause, Config, Console, Effect, Option, Schema } from "effect";
 import { Argument, Command, Flag, CliOutput, CliError } from "effect/cli";
 import {
   stopTarget,
+  invalidField,
+  HeaderName,
   methods,
   type Method,
   target,
@@ -43,11 +45,16 @@ const parseStatus = Schema.decodeUnknownEffect(
 const parseFlag = <A>(
   flag: Option.Option<string>,
   parse: (value: string) => Effect.Effect<A, Schema.SchemaError>,
-  message: string,
+  field: "json" | "status",
 ) =>
   Option.isSome(flag)
     ? parse(flag.value).pipe(
-        Effect.mapError(() => new CliError.ValidationError({ message })),
+        Effect.mapError(() =>
+          invalidField(
+            field === "json" ? "INVALID_JSON" : "INVALID_STATUS",
+            field,
+          ),
+        ),
       )
     : Effect.succeed(undefined);
 const route = (method: Method) =>
@@ -77,23 +84,14 @@ const route = (method: Method) =>
         const headers = new Map<string, string>();
         for (const line of o.header) {
           const split = line.indexOf(":");
-          const name = line.slice(0, split).toLowerCase();
-          if (split < 1 || headers.has(name))
-            return yield* new CliError.ValidationError({
-              message: "Use --header 'Name: value' once per header name.",
-            });
+          const rawName = line.slice(0, split);
+          const name = rawName.toLowerCase();
+          if (split < 1 || !Schema.is(HeaderName)(rawName) || headers.has(name))
+            return yield* invalidField("INVALID_HEADER", "headers");
           headers.set(name, line.slice(split + 1));
         }
-        const json = yield* parseFlag(
-          o.json,
-          parseJson,
-          "Expected valid JSON for --json.",
-        );
-        const status = yield* parseFlag(
-          o.status,
-          parseStatus,
-          "Expected a three-digit HTTP status for --status.",
-        );
+        const json = yield* parseFlag(o.json, parseJson, "json");
+        const status = yield* parseFlag(o.status, parseStatus, "status");
         const result = yield* Operations.stub({
           ...input,
           method,
@@ -130,18 +128,7 @@ const root = Command.make("stubd").pipe(
           version,
           tools,
           cli: {
-            get: ["get", ":0/hello", "--text", "hello", "--format", "json"],
-            post: [
-              "post",
-              ":0/items",
-              "--json",
-              '{"id":1}',
-              "--status",
-              "201",
-              "--format",
-              "json",
-            ],
-            stop: ["stop", ":<port>", "--format", "json"],
+            ...Operations.examples,
             session:
               "Use STUBD_SESSION or --session to isolate a task. Stop each allocated port.",
           },
@@ -176,7 +163,15 @@ runMain(
         if (!error) return;
         process.exitCode = error._tag === "InternalError" ? 1 : 2;
         if (json) yield* Console.log(JSON.stringify(error));
-        else if (
+        else if (error._tag === "InvalidTarget") {
+          for (const issue of error.issues)
+            yield* Console.error(
+              issue.code,
+              issue.path.join("."),
+              issue.message,
+              issue.suggestion,
+            );
+        } else if (
           error._tag !== "InvalidCommand" ||
           Option.getOrUndefined(Cause.findErrorOption(cause)) instanceof
             CliError.ValidationError

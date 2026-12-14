@@ -1,6 +1,6 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Schema, Record } from "effect";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
-import { Diagnostic, diagnostic, operations } from "@stubd/core";
+import { Diagnostic, diagnostic } from "@stubd/core";
 import * as Operations from "./Operations";
 import { DaemonClient } from "./DaemonClient";
 import { version } from "../package.json";
@@ -9,28 +9,21 @@ import { version } from "../package.json";
 // invalid arguments get the same redacted diagnostic as the CLI.
 const input = (schema: Schema.Top) =>
   Schema.toJsonSchemaDocument(schema, { onExcessProperty: "error" }).schema;
-const toolkit = Toolkit.make(
-  Tool.dynamic("get", {
-    description: operations.get.description,
-    parameters: input(operations.get.payload),
-    success: operations.get.success,
-    failure: Diagnostic,
-  }).annotate(Tool.OpenWorld, false),
-  Tool.dynamic("stub", {
-    description: operations.stub.description,
-    parameters: input(operations.stub.payload),
-    success: operations.stub.success,
-    failure: Diagnostic,
-  }).annotate(Tool.OpenWorld, false),
-  Tool.dynamic("stop", {
-    description: operations.stop.description,
-    parameters: input(operations.stop.payload),
-    success: operations.stop.success,
+const operations = Operations.definitions;
+type Name = keyof typeof operations;
+const tool = <K extends Name>(name: K) => {
+  const op = operations[name];
+  return Tool.dynamic(name, {
+    description: op.description,
+    parameters: input(op.payload),
+    success: op.success,
     failure: Diagnostic,
   })
     .annotate(Tool.OpenWorld, false)
-    .annotate(Tool.Idempotent, true),
-);
+    .annotate(Tool.Idempotent, op.idempotent);
+};
+const names = Object.keys(operations) as Name[];
+const toolkit = Toolkit.make(...names.map(tool));
 export const tools = Object.values(toolkit.tools).map((tool) => ({
   annotations: {
     readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
@@ -47,23 +40,16 @@ export const tools = Object.values(toolkit.tools).map((tool) => ({
 }));
 export const mcp = Effect.gen(function* () {
   const remote = yield* DaemonClient;
-  const handlers = toolkit.toLayer({
-    get: (args) =>
-      Operations.get(args).pipe(
-        Effect.provideService(DaemonClient, remote),
-        Effect.mapError(diagnostic),
-      ),
-    stub: (args) =>
-      Operations.stub(args).pipe(
-        Effect.provideService(DaemonClient, remote),
-        Effect.mapError(diagnostic),
-      ),
-    stop: (args) =>
-      Operations.stop(args).pipe(
-        Effect.provideService(DaemonClient, remote),
-        Effect.mapError(diagnostic),
-      ),
-  });
+  const handler = (name: Name) => (args: unknown) =>
+    Effect.gen(function* () {
+      return yield* operations[name].run(args);
+    }).pipe(
+      Effect.provideService(DaemonClient, remote),
+      Effect.mapError(diagnostic),
+    );
+  const handlers = toolkit.toLayer(
+    Record.map(operations, (_, name) => handler(name)),
+  );
   const registrations = McpServer.toolkit(toolkit).pipe(
     Layer.provide(handlers),
   );

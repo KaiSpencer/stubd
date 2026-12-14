@@ -11,7 +11,6 @@ export class Rule extends S.Class<Rule, Pipeable.Pipeable>("@stubd/Rule")(
   constructor(fields: Wire, options?: S.MakeOptions) {
     super(fields, options);
     Object.freeze(this.match);
-    Object.freeze(this.behavior.headers);
     Object.freeze(this.behavior);
     Object.freeze(this);
   }
@@ -25,7 +24,7 @@ export const respond: {
   (draft: Draft, response: Description) =>
     new Rule({
       match: draft.match,
-      behavior: Behavior.cases.Static.make({ ...response }),
+      behavior: Behavior.cases.Static.make({ response }),
     }),
 );
 

@@ -8,19 +8,12 @@ import type {
   RuleError,
   Port,
   ListenerUrl,
-  ResponseOptions,
-  Method,
   Rule,
 } from "#model";
 export type { Registration, BindError, RuleError, StubdError } from "#model";
 
-type Routes = {
-  readonly [K in Lowercase<Method>]: (
-    path: string,
-    response: ResponseOptions,
-  ) => Effect.Effect<Registration, RuleError>;
-};
-export interface Server extends Routes {
+import { routes, type Routes } from "./Routes.js";
+export interface Server extends Routes<Effect.Effect<Registration, RuleError>> {
   readonly port: Port;
   readonly url: ListenerUrl;
   readonly use: (rule: Rule.Rule) => Effect.Effect<Registration, RuleError>;
@@ -37,13 +30,7 @@ export const Stubd: {
         port,
         url,
         use,
-        get: route("GET"),
-        post: route("POST"),
-        put: route("PUT"),
-        patch: route("PATCH"),
-        delete: route("DELETE"),
-        head: route("HEAD"),
-        options: route("OPTIONS"),
+        ...routes(route),
       })),
     ),
 };

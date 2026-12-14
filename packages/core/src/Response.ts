@@ -1,43 +1,17 @@
-import { Function, Schema as S, type Pipeable } from "effect";
-import {
-  HeaderValue,
-  Static,
-  ResponseBody,
-  validResponse,
-} from "./Behavior.js";
-
-export class Description extends S.Class<Description, Pipeable.Pipeable>(
-  "@stubd/Response",
-)(Static) {
-  constructor(fields: typeof Static.Type, options?: S.MakeOptions) {
-    super(fields, options);
-    Object.freeze(this.headers);
-    Object.freeze(this);
-  }
-}
-
+import { Function, Schema as S } from "effect";
+import { Body, Static as Description, HeaderName } from "./Behavior.js";
+import { ResponseBody, validResponse } from "./ResponseInput.js";
+export { Description };
 const input = ResponseBody.check(validResponse);
 export const from = (options: ResponseBody) => {
-  const { status = 200, headers = {}, text, json } = input.make(options);
-  const body = json === undefined ? (text ?? null) : JSON.stringify(json);
-  const entries = Object.entries(headers).map(
-    ([k, v]) => [k.toLowerCase(), v.trim()] as const,
-  );
-  return new Description({
-    status,
-    body,
-    headers: {
-      ...(body === null
-        ? {}
-        : {
-            "content-type":
-              json === undefined
-                ? "text/plain; charset=utf-8"
-                : "application/json",
-          }),
-      ...Object.fromEntries(entries),
-    },
-  });
+  const { text, json, status = 200, headers = {} } = input.make(options);
+  const body =
+    json !== undefined
+      ? Body.cases.Json.make({ value: json })
+      : text !== undefined
+        ? Body.cases.Text.make({ text })
+        : Body.cases.Empty.make({});
+  return new Description({ status, headers, body });
 };
 export const text = (text: string) => from({ text });
 export const json = (json: S.Json) => from({ json });
@@ -59,7 +33,7 @@ export const header: {
       ...self,
       headers: {
         ...self.headers,
-        [name.toLowerCase()]: HeaderValue.make(value).trim(),
+        [HeaderName.make(name).toLowerCase()]: value,
       },
     }),
 );

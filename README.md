@@ -54,6 +54,8 @@ stubd stop :2222
   case-insensitive and values must be single-line ASCII. You can override
   the default `text/plain; charset=utf-8` or `application/json` content type.
   The server manages framing and connection headers such as `Content-Length`.
+  Omit `Content-Encoding` because the server sends uncompressed bodies.
+  A custom `Content-Type` must be nonempty.
 
 ## Give your agent an endpoint
 
@@ -183,7 +185,9 @@ See the [consumer test](examples/consumer.mts) for both SDKs.
   client exits. Stop your ports when done. The daemon exits after the last
   listener stops.
 - **CLI errors.** Expected failures exit 2 with a code, message and suggestion.
-  Invalid targets include field-level issues. Internal failures exit 1.
+  Each field issue includes a stable code, path, message and suggestion.
+  For example, a body on a 204 response yields `BODY_NOT_ALLOWED`.
+  Internal failures exit 1.
   A timeout (`REQUEST_TIMEOUT`) or lost reply (`OUTCOME_UNKNOWN`) means the
   command may have succeeded. Stubd does not retry it.
 - **Local use.** Other processes on the machine can read responses. Use

@@ -4,7 +4,7 @@ import { Decision, type Resolve } from "@stubd/core/engine";
 
 // Only the standalone listener owns this miss policy.
 const respond = Decision.match({
-  Respond: ({ status, headers, body }) =>
+  Respond: ({ response: { status, headers, content: body } }) =>
     body === null
       ? HttpServerResponse.empty({ status, headers })
       : HttpServerResponse.text(body, { status, headers }),

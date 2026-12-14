@@ -5,7 +5,7 @@ import type { shell } from "./shell";
 // and idle exit are exercised separately using the ordinary detached CLI.
 export async function ownDaemon(cli: ReturnType<typeof shell>) {
   const path =
-    "/tmp/stubd-" + process.getuid!() + "/v1-" + cli.session + ".sock";
+    "/tmp/stubd-" + process.getuid!() + "/v2-" + cli.session + ".sock";
   const child = cli.spawn("_daemon", cli.session);
   const stderr = new Response(child.stderr).text();
   const close = async () => {

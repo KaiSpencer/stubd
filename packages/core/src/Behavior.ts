@@ -1,13 +1,14 @@
-import { Schema as S } from "effect";
+import { Schema as S, type Pipeable } from "effect";
 
 export const Status = S.Int.check(S.isBetween({ minimum: 200, maximum: 599 }));
-const bodyless = [204, 205, 304];
-export const allowsBody = (status: number) => !bodyless.includes(status);
+export const bodyless = Object.freeze([204, 205, 304]);
+const allowsBody = (status: number) => !bodyless.includes(status);
 
 // The transport owns framing and connection management. Use a portable
 // subset of header values that both Fetch and Node can emit unchanged.
 const reserved = [
   "connection",
+  "content-encoding",
   "content-length",
   "transfer-encoding",
   "keep-alive",
@@ -19,28 +20,41 @@ const reserved = [
   "constructor",
 ];
 const namePattern = "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$";
-const blockedPattern =
+const insensitive = (names: readonly string[]) =>
   "^(" +
-  reserved.join("|").replace(/[a-z]/g, (c) => "[" + c + c.toUpperCase() + "]") +
+  names.join("|").replace(/[a-z]/g, (c) => "[" + c + c.toUpperCase() + "]") +
   ")$";
-const name = new RegExp(namePattern, "u");
+const blockedPattern = insensitive(reserved);
+export const HeaderName = S.String.check(
+  S.isPattern(new RegExp(namePattern, "u")),
+);
+const validName = S.is(HeaderName);
 export const HeaderValue = S.String.check(
   S.isPattern(/^[\t -~]*$/u, { expected: "a single ASCII header value" }),
 );
 export const Headers = S.Record(S.String, HeaderValue).check(
   S.makeFilter(
     (headers) => {
-      const keys = Object.keys(headers);
-      return (
-        keys.every(
-          (k) => name.test(k) && !reserved.includes(k.toLowerCase()),
-        ) && new Set(keys.map((k) => k.toLowerCase())).size === keys.length
-      );
+      const seen = new Set<string>();
+      for (const [key, value] of Object.entries(headers)) {
+        const lower = key.toLowerCase();
+        if (reserved.includes(lower))
+          return { path: [], issue: "RESERVED_HEADER" };
+        if (
+          !validName(key) ||
+          seen.has(lower) ||
+          (lower === "content-type" && !value.trim())
+        )
+          return { path: [], issue: "INVALID_HEADER" };
+        seen.add(lower);
+      }
+      return true;
     },
     {
-      expected:
-        "unique HTTP header names without framing or connection headers",
       toJsonSchema: () => ({
+        patternProperties: {
+          [insensitive(["content-type"])]: { pattern: "[^ \t]" },
+        },
         propertyNames: {
           pattern: namePattern,
           not: { pattern: blockedPattern },
@@ -49,61 +63,72 @@ export const Headers = S.Record(S.String, HeaderValue).check(
     },
   ),
 );
-export const ResponseBody = S.Struct({
-  text: S.optionalKey(S.String),
-  json: S.optionalKey(S.Json),
-  status: S.optionalKey(Status),
-  headers: S.optionalKey(Headers),
+export const bodyIssue = (
+  method: string | undefined,
+  status: number,
+  field: string,
+) => {
+  if (method === "HEAD" || !allowsBody(status))
+    return { path: [field], issue: "BODY_NOT_ALLOWED" };
+  return true;
+};
+export const Body = S.TaggedUnion({
+  Empty: {},
+  Text: { text: S.String },
+  Json: { value: S.Json },
 });
-export type ResponseBody = typeof ResponseBody.Type;
+const fields = S.Struct({ status: Status, headers: Headers, body: Body }).check(
+  S.makeFilter(
+    ({ status, body }) =>
+      body._tag === "Empty" || bodyIssue(undefined, status, "body"),
+  ),
+);
 
-// Narrow the SDK options as well as checking untyped input at runtime.
-export type ResponseOptions = ResponseBody &
-  (
-    | { readonly text: string; readonly json?: never }
-    | { readonly json: S.Json; readonly text?: never }
-    | { readonly status: number; readonly text?: never; readonly json?: never }
+// Copy every JSON container before freezing. The caller retains its own data.
+function snapshot(value: S.Json): S.Json {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return Object.freeze(value.map(snapshot));
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, snapshot(item)]),
+    ),
   );
-export const validResponse = S.makeFilter(
-  (r: ResponseBody & { readonly method?: string }) => {
-    const hasBody = r.text !== undefined || r.json !== undefined;
-    if (!hasBody) return r.status !== undefined;
-    return (
-      (r.text === undefined || r.json === undefined) &&
-      r.method !== "HEAD" &&
-      allowsBody(r.status ?? 200)
-    );
-  },
-  {
-    expected:
-      "text or json, or status alone for an empty response. HEAD, 204, 205 and 304 require an empty response",
-    toJsonSchema: () => ({
-      oneOf: [
-        {
-          required: ["status"],
-          not: { anyOf: [{ required: ["text"] }, { required: ["json"] }] },
-        },
-        {
-          oneOf: [{ required: ["text"] }, { required: ["json"] }],
-          properties: {
-            status: { not: { enum: bodyless } },
-            method: { not: { const: "HEAD" } },
-          },
-        },
-      ],
-    }),
-  },
-);
+}
 
-// Store the exact wire representation once, independent of caller-owned JSON.
-export const Static = S.Struct({
-  status: Status,
-  headers: Headers,
-  body: S.NullOr(S.String),
-}).check(
-  S.makeFilter((r) => r.body === null || allowsBody(r.status), {
-    expected: "an empty response for 204, 205 or 304",
-  }),
-);
-export const Behavior = S.TaggedUnion({ Static: Static.fields });
+// The schema is shared by authoring, RPC, behaviors and decisions. The
+// serialized payload is private, so rule inspection retains the body type.
+export class Static extends S.Class<Static, Pipeable.Pipeable>("@stubd/Static")(
+  fields,
+) {
+  readonly #content: string | null;
+  constructor(input: typeof fields.Type, options?: S.MakeOptions) {
+    super(input, options);
+    const body = Object.freeze(
+      this.body._tag === "Json"
+        ? { ...this.body, value: snapshot(this.body.value) }
+        : { ...this.body },
+    );
+    const type =
+      body._tag === "Json" ? "application/json" : "text/plain; charset=utf-8";
+    const headers = Object.fromEntries(
+      Object.entries(this.headers).map(([k, v]) => [k.toLowerCase(), v.trim()]),
+    );
+    if (body._tag !== "Empty") headers["content-type"] ??= type;
+    this.#content =
+      body._tag === "Empty"
+        ? null
+        : body._tag === "Text"
+          ? body.text
+          : JSON.stringify(body.value);
+    Object.assign(this, {
+      headers: Object.freeze(headers),
+      body,
+    });
+    Object.freeze(this);
+  }
+  get content() {
+    return this.#content;
+  }
+}
+export const Behavior = S.TaggedUnion({ Static: { response: Static } });
 export type Behavior = typeof Behavior.Type;

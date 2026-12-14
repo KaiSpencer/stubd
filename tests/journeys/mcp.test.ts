@@ -23,6 +23,21 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
       json: { secret: "private" },
     });
     expect(invalid.isError).toBeTrue();
+    expect(JSON.parse(invalid.content[0].text).issues[0]).toMatchObject({
+      code: "BODY_NOT_ALLOWED",
+      path: ["json"],
+    });
+    const reserved = await call("stub", {
+      port: 0,
+      path: "/",
+      method: "GET",
+      text: "private",
+      headers: { "Content-Encoding": "gzip" },
+    });
+    expect(JSON.parse(reserved.content[0].text).issues[0]).toMatchObject({
+      code: "RESERVED_HEADER",
+      path: ["headers"],
+    });
     expect(invalid.content[0].text).not.toContain("private");
     const bad = await call("get", { port: 0, path: "/../", text: "bad" });
     expect(bad.isError).toBeTrue();

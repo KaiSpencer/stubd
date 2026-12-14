@@ -47,7 +47,7 @@ export async function checkInvalidRules() {
   // @ts-expect-error wire data must be decoded before use
   await api.use(Rule.encode(rule));
 }
-await Effect.runPromise(
+const invalidIssues = await Effect.runPromise(
   Effect.scoped(
     Effect.gen(function* () {
       const server = yield* Stubd.make();
@@ -77,12 +77,27 @@ await Effect.runPromise(
       yield* server.use(
         Rule.respond(Http.delete("/items"), Response.empty(204)),
       );
+      const invalid = yield* server
+        .post("/items", { status: 204, json: null })
+        .pipe(Effect.flip);
+      assert.equal(invalid._tag, "InvalidTarget");
+      assert.equal(invalid.issues[0]?.code, "BODY_NOT_ALLOWED");
+      assert.deepEqual(invalid.issues[0]?.path, ["response", "json"]);
       const conflict = yield* Stubd.make(api.port).pipe(Effect.flip);
       assert.equal(conflict._tag, "PortInUse");
+      return invalid.issues;
     }),
   ),
 );
 
+await assert.rejects(api.post("/items", { status: 204, json: null }), {
+  _tag: "InvalidTarget",
+  issues: invalidIssues,
+});
+await assert.rejects(
+  api.get("/items", { text: "ok", headers: { "Content-Encoding": "gzip" } }),
+  { _tag: "InvalidTarget" },
+);
 const closing = api.close();
 assert.equal(closing, api[Symbol.asyncDispose]());
 await assert.rejects(api.get("/", { text: "late" }), { _tag: "ServerClosed" });

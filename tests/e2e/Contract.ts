@@ -34,7 +34,7 @@ function fixture(driver: Stub, trace: string[]) {
       yield* driver.stop();
     }),
   };
-  const request = (method: string, path: string) => ({
+  const request = (method: string, path: string, payload?: string) => ({
     expect: Effect.fn("http.request.expect")(function* (
       status: number,
       body?: string,
@@ -44,7 +44,12 @@ function fixture(driver: Stub, trace: string[]) {
       const url = listener() + path;
       trace.push(method + " " + path + " expecting HTTP " + status);
       const { reply, text } = yield* Effect.promise(async (signal) => {
-        const reply = await fetch(url, { method, signal, redirect: "manual" });
+        const reply = await fetch(url, {
+          method,
+          signal,
+          redirect: "manual",
+          ...(payload === undefined ? {} : { body: payload }),
+        });
         return { reply, text: await reply.text() };
       }).pipe(Effect.timeout("3 seconds"));
       expect(reply.status).toBe(status);

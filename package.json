@@ -17,10 +17,11 @@
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
-    "typescript": "7.0.2",
     "@types/node": "24",
+    "ajv": "8.20.0",
     "effect": "catalog:",
-    "fast-check": "4"
+    "fast-check": "4",
+    "typescript": "7.0.2"
   },
   "scripts": {
     "dev": "bun apps/cli/src/main.ts",
