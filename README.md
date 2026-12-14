@@ -6,6 +6,9 @@ Give your app a real URL before the API is ready. Start a stub from the CLI,
 ask your agent to change it over MCP, or spin one up inside a test with the
 TypeScript SDK. Your app makes ordinary HTTP requests.
 
+Install the CLI with `npm install -g stubd` or use `npx stubd` in place
+of `stubd` below. Use Node.js on macOS or Linux (tested on Node 26).
+
 ```sh
 stubd get :2222/orders/42/status --text pending
 curl http://127.0.0.1:2222/orders/42/status  # pending
@@ -19,7 +22,7 @@ stubd stop :2222
 Today, stubd serves static text for exact GET paths on `127.0.0.1`.
 Unmatched requests return 404.
 
-## Run it locally
+## Run from the checkout
 
 From the repository root, use the [pinned Bun canary](.bun-version) to build
 the CLI and add it to your current shell.
@@ -41,15 +44,15 @@ in place of `stubd`.
 
 ### Over MCP
 
-Add stubd to your client's stdio configuration. Replace the sample path
-with the absolute path to your local build.
+Add stubd to your client's stdio configuration. For a local build, use the
+absolute path to `dist/stubd` as the command and `["mcp"]` as the arguments.
 
 ```json
 {
   "mcpServers": {
     "stubd": {
-      "command": "/absolute/path/to/stubd/dist/stubd",
-      "args": ["mcp"],
+      "command": "npx",
+      "args": ["-y", "stubd", "mcp"],
       "env": { "STUBD_SESSION": "orders" }
     }
   }
@@ -89,7 +92,8 @@ zero opens a new listener. Give parallel tasks separate sessions with
 The SDK starts an in-process server on a free port. `await using` closes
 it when the scope ends. No daemon or project configuration is needed.
 
-Install the tarball from `bun run build:local` in your test project with
+Install with `npm install -D stubd`. To test a local build, run
+`bun run build:local` and install the tarball in your test project with
 `bun add /absolute/path/to/stubd/dist/stubd.tgz`.
 
 ```ts

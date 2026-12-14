@@ -14,8 +14,8 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
   library checking enabled. Node and Bun both execute the example.
 - `bun run verify:changed --dry-run` prints the selection for uncommitted changes.
   Documentation and contract-test-only changes skip the artifact matrix.
-- `bun run build:local` creates one AOT executable at `dist/stubd` and the private
-  dist/stubd.tgz. Bun also generates experimental AOT source next to declarations
+- `bun run build:local` creates one AOT executable at `dist/stubd` and the publishable
+  `dist/stubd.tgz`. Bun also generates experimental AOT source next to declarations
   in dist/decl. Only the declarations go into the package alongside built JS.
 - `bun run bench` measures a local SDK first response, 1,000 verified requests
   at concurrency ten, cleanup and process RSS. No performance threshold is set.
@@ -199,3 +199,28 @@ between idle checks. Both accept integer milliseconds from 1 through 60000.
 The daemon needs two idle checks before shutdown. A failure during discovery yields SESSION_UNAVAILABLE. Once an RPC starts,
 a deadline yields REQUEST_TIMEOUT and a lost reply yields OUTCOME_UNKNOWN.
 Neither triggers a replay. Inspect structured diagnostics without echoing response bodies.
+
+## Releases
+
+Run `bun run changeset` for user-facing changes. Select `stubd` and describe
+the change for users. The workspace stays private. Only the generated tarball
+is publishable.
+
+On main, Changesets collects pending entries in a release PR. To prepare one
+manually, run `bun run version:release` on a branch with pending changesets,
+then commit the updated manifest, changelog, lockfile and consumed entries.
+
+On pushes to main, `release.yml` calls the same CI workflow used for PRs.
+After CI passes, a version bump stages the tested tarball through the GitHub
+`npm` environment. The npm trusted publisher is scoped to `KaiSpencer/stubd`,
+`release.yml`, environment `npm`, with only `createStagedPackage` permission.
+Keep those settings aligned if you rename the workflow or environment.
+
+Published versions are skipped. Stable versions use `latest` and prereleases use
+`next`. To recover a missed stage, dispatch **Release stubd** on main.
+Check `npm stage list stubd` first to avoid submitting a duplicate.
+
+Wait for npm validation to finish, inspect `npm stage view <id>` and compare
+the shasum with the verified workflow artifact before approving with
+`npm stage approve <id>` and 2FA. Confirm the version and checksum with
+`npm view stubd@<version> version dist.shasum`.

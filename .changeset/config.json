@@ -1,0 +1,15 @@
+{
+  "changelog": "@changesets/cli/changelog",
+  "baseBranch": "main",
+  "access": "public",
+  "privatePackages": { "version": true, "tag": false },
+  "ignore": [
+    "@stubd/cli",
+    "@stubd/core",
+    "@stubd/runtime",
+    "@stubd/platform-bun",
+    "@stubd/platform-node",
+    "@stubd/platform-posix",
+    "@stubd/platform-web"
+  ]
+}
