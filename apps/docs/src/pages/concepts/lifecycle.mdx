@@ -1,0 +1,26 @@
+# Sessions and ports
+
+A port tells your app where to send requests. A session tells stubd which servers you control.
+
+## CLI and MCP
+
+By default, the CLI and MCP share a session called `default`. You can start a mock in your terminal and ask an agent to change it.
+
+For independent tasks, set `STUBD_SESSION` or pass `--session`. Use the same name for setup and cleanup.
+
+```sh
+npx stubd get :2222/stock --text available --session shop
+npx stubd stop :2222 --session shop
+```
+
+Names accept 1–40 letters, digits, underscores or hyphens. Each session's daemon keeps serving responses until you stop its last port.
+
+## Choosing a port
+
+- Use a fixed port when your app expects a known URL.
+- Use `:0/stock` for a free port. Save the returned port for edits and cleanup. Each `:0` starts a new server.
+- Separate sessions still need different ports. Servers listen on `127.0.0.1`, so run your client in the same network environment.
+
+## Tests
+
+The SDK owns its server inside the test process. JavaScript closes it with `await using` or `await api.close()`. Effect closes it when the scope ends. The CLI cannot stop an SDK server.

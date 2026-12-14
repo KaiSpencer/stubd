@@ -1,0 +1,35 @@
+# Rules and matching
+
+A rule gives one GET path a text response. Register the same path on the same port to change the response.
+
+| Request             | Result | Reason           |
+| ------------------- | ------ | ---------------- |
+| `GET /stock`        | 200    | Exact match      |
+| `GET /stock?sku=42` | 200    | Query ignored    |
+| `GET /stock/`       | 404    | Extra slash      |
+| `GET /Stock`        | 404    | Different case   |
+| `POST /stock`       | 404    | Different method |
+
+Start the registered path with a single slash. Omit query strings, fragments and dot segments such as `/a/../b`. Percent-encode spaces and Unicode, for example `/red%20shoes`. Clients may normalize paths before sending them.
+
+## Reuse a rule
+
+With the [SDK installed](/installation), you can save a rule and load it in another test.
+
+```ts
+import assert from "node:assert/strict";
+import { Http, Response as Reply, Rule, stub } from "stubd";
+
+const stock = Http.get("/stock").pipe(Rule.respond(Reply.text("available")));
+const saved = JSON.stringify(Rule.encode(stock));
+
+await using api = await stub();
+const restored = Rule.decode(JSON.parse(saved));
+assert.equal((await api.use(restored)).action, "created");
+assert.equal((await api.use(stock)).action, "unchanged");
+assert.equal((await api.get("/stock", { text: "sold-out" })).action, "updated");
+```
+
+`Http.get` creates a draft. Complete it with `Rule.respond` before registration. `Reply` is an alias for stubd's response builder so the global Fetch `Response` stays available.
+
+Constructors and `Rule.decode` validate synchronously and throw on invalid data. Decode saved data before passing it to either SDK. The serialized format may change during development.

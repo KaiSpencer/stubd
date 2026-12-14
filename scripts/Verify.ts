@@ -53,6 +53,7 @@ if (stage === "all" || stage === "quality") {
   ]);
   run([bun, "lint", "--type-aware", "--max-warnings=0", ...files]);
   run([bun, "run", "check:effect"]);
+  run([bun, "run", "docs:build"]);
   for (const project of new Bun.Glob(
     "{apps,packages}/*/tsconfig.json",
   ).scanSync("."))
@@ -108,6 +109,19 @@ try {
     resolve(cwd, "package.json"),
     '{"private":true,"type":"module"}',
   );
+  // Exercise the exact snippets readers copy against the installed tarball.
+  const examples = ["consumer.mts"];
+  for (const page of new Bun.Glob("apps/docs/src/pages/**/*.mdx").scanSync(
+    ".",
+  )) {
+    const source = await Bun.file(page).text();
+    for (const [, snippet] of source.matchAll(/^```ts\n([\s\S]*?)^```$/gm)) {
+      const file = `example-${examples.length}.mts`;
+      assert(snippet, `Empty TypeScript example in ${page}`);
+      await Bun.write(resolve(cwd, file), snippet);
+      examples.push(file);
+    }
+  }
   copyFileSync("examples/consumer.mts", resolve(cwd, "consumer.mts"));
   run(
     [
@@ -136,7 +150,7 @@ try {
       "--module",
       "nodenext",
 
-      "consumer.mts",
+      ...examples,
     ],
     cwd,
   );
@@ -146,7 +160,7 @@ try {
     .stdout.toString()
     .trim();
   const nodeEnv = { PATH: dirname(node) + ":/usr/bin:/bin" };
-  run([node, "consumer.mts"], cwd, nodeEnv);
+  for (const example of examples) run([node, example], cwd, nodeEnv);
   journeys(resolve(cwd, "node_modules/.bin/stubd"), {
     STUBD_TEST_PATH: nodeEnv.PATH,
     STUBD_VIA: "process",

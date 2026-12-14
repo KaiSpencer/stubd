@@ -1,0 +1,26 @@
+# Test with Effect
+
+Run `npm install -D stubd effect@4.2.1`. Save this as `stock.mts` and run `node stock.mts` with Node.js 26.
+
+```ts
+import assert from "node:assert/strict";
+import { Effect } from "effect";
+import { Stubd } from "stubd/effect";
+
+const check = Effect.gen(function* () {
+  const api = yield* Stubd.make();
+  const route = yield* api.get("/stock", { text: "available" });
+  const body = yield* Effect.tryPromise(async () => {
+    const response = await fetch(route.url);
+    assert.equal(response.status, 200);
+    return response.text();
+  });
+  assert.equal(body, "available");
+});
+
+await Effect.runPromise(Effect.scoped(check));
+```
+
+`Stubd.make()` chooses a free port. Read the response before leaving the scope. Effect closes the server on success, failure or interruption.
+
+In an existing scoped test, use `yield* check` instead of starting another runtime. See the [Effect SDK](/reference/effect) for typed errors.

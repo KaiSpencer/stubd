@@ -6,6 +6,7 @@
   "ignore": [
     "@stubd/cli",
     "@stubd/core",
+    "@stubd/docs",
     "@stubd/runtime",
     "@stubd/platform-bun",
     "@stubd/platform-node",

@@ -1,0 +1,29 @@
+# JavaScript SDK
+
+Start with the [JavaScript test](/guides/javascript). Import the functions below from `stubd`.
+
+## stub(port = 0)
+
+Returns `Promise<StubServer>`. The default opens an unused loopback port. Passing a concrete port requests that exact port and can reject with `PortInUse`. The server exposes its numeric `port` and base `url`.
+
+## Server methods
+
+| Call                         | Returns                 | Behavior                            |
+| ---------------------------- | ----------------------- | ----------------------------------- |
+| `api.get(path, { text })`    | `Promise<Registration>` | Create or update an exact GET rule  |
+| `api.use(rule)`              | `Promise<Registration>` | Register a completed rule           |
+| `api.close()`                | `Promise<void>`         | Release the listener and all routes |
+| `api[Symbol.asyncDispose]()` | `Promise<void>`         | Same cleanup as `close()`           |
+
+A registration has `_tag: "Registered"`, `port`, the full route `url` and an `action` of `created`, `updated` or `unchanged`. Use `route.url` directly with Fetch. Use `api.url` for clients that append their own paths.
+
+Repeated closes share a promise. Once closing starts, new registrations reject with `ServerClosed`. See [error handling](/reference/errors).
+
+## Rule builders
+
+- `Http.get(path)` returns a draft.
+- `Response.text(text)` describes the response body.
+- `Rule.respond(draft, response)` completes the draft. The curried form `Rule.respond(response)` works in a pipe.
+- `Rule.encode(rule)` produces serializable data. `Rule.decode(data)` validates and restores it.
+
+These builders are synchronous. See [rules and matching](/concepts/rules) for a round trip through JSON.

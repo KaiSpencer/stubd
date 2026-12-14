@@ -1,0 +1,30 @@
+# Test with JavaScript and TypeScript
+
+Run `npm install -D stubd`. Save this as `stock.test.mts` and run `node --test stock.test.mts` with Node.js 26.
+
+```ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { stub } from "stubd";
+
+async function canBuy(base: string) {
+  const response = await fetch(new URL("/stock", base));
+  assert.equal(response.status, 200);
+  return (await response.text()) === "available";
+}
+
+test("checkout follows stock changes", async () => {
+  await using api = await stub();
+  await api.get("/stock", { text: "available" });
+  assert.equal(await canBuy(api.url), true);
+
+  await api.get("/stock", { text: "sold-out" });
+  assert.equal(await canBuy(api.url), false);
+});
+```
+
+For JavaScript, remove `: string` and use `stock.test.mjs`.
+
+Check the status first so a 404 can't pass as sold out. `await using` closes the server even when an assertion fails. You can also call `await api.close()` in a `finally` block.
+
+Next, [reuse a rule](/concepts/rules) or [run tests in parallel](/guides/parallel).

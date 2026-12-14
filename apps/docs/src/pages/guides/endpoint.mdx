@@ -1,0 +1,32 @@
+# Point your app at a mock
+
+Test how your app handles an item selling out without changing real inventory. Suppose it reads a base URL from `STOCK_URL` and requests `/stock`.
+
+## Start the app with a local URL
+
+```sh
+npx stubd get :2222/stock --text available
+export STOCK_URL=http://127.0.0.1:2222
+curl "$STOCK_URL/stock"
+```
+
+Start your app in this shell so it inherits `STOCK_URL`. Use your app's own setting if it has a different name.
+
+## Sell the item out
+
+In another terminal, run:
+
+```sh
+npx stubd get :2222/stock --text sold-out
+```
+
+Refresh your app. It should now show the sold-out state. [Query strings are ignored](/concepts/rules), so every SKU gets the same answer.
+
+## Clean up
+
+Stop your app and run these commands in the original shell.
+
+```sh
+npx stubd stop :2222
+unset STOCK_URL
+```
