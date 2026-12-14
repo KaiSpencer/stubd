@@ -59,11 +59,58 @@ const parseFlag = <A>(
         ),
       )
     : Effect.succeed(undefined);
+const matchFlags = {
+  query: Flag.String("query").pipe(Flag.atLeast(0)),
+  matchHeader: Flag.String("match-header").pipe(Flag.atLeast(0)),
+  matchJson: Flag.String("match-json").pipe(Flag.optional),
+  matchJsonExact: Flag.String("match-json-exact").pipe(Flag.optional),
+};
+type MatchFlags = {
+  query: readonly string[];
+  matchHeader: readonly string[];
+  matchJson: Option.Option<string>;
+  matchJsonExact: Option.Option<string>;
+};
+const parseHeaders = Effect.fnUntraced(function* (lines: readonly string[]) {
+  const headers = new Map<string, string>();
+  for (const line of lines) {
+    const split = line.indexOf(":");
+    const rawName = line.slice(0, split);
+    const name = rawName.toLowerCase();
+    if (split < 1 || !Schema.is(HeaderName)(rawName) || headers.has(name))
+      return yield* invalidField("INVALID_HEADER", "headers");
+    headers.set(name, line.slice(split + 1));
+  }
+  return Object.fromEntries(headers);
+});
+const matchInput = Effect.fnUntraced(function* (o: MatchFlags) {
+  const query = new Map<string, string[]>();
+  for (const pair of o.query) {
+    const split = pair.indexOf("=");
+    if (split < 0) return yield* invalidField("INVALID_FIELD", "query");
+    const key = pair.slice(0, split);
+    const values = query.get(key) ?? [];
+    values.push(pair.slice(split + 1));
+    query.set(key, values);
+  }
+  const json = yield* parseFlag(o.matchJson, parseJson, "json");
+  const jsonExact = yield* parseFlag(o.matchJsonExact, parseJson, "json");
+  return {
+    ...(query.size ? { query: Object.fromEntries(query) } : {}),
+    ...(o.matchHeader.length
+      ? { headers: yield* parseHeaders(o.matchHeader) }
+      : {}),
+    ...(json === undefined ? {} : { json }),
+    ...(jsonExact === undefined ? {} : { jsonExact }),
+  };
+});
 const route = (method: Method) =>
   Command.make(
     method.toLowerCase(),
     {
       address: Argument.String("target"),
+      ...matchFlags,
+      priority: Flag.String("priority").pipe(Flag.optional),
       text: Flag.String("text").pipe(Flag.optional),
       json: Flag.String("json").pipe(Flag.optional),
       status: Flag.String("status").pipe(Flag.optional),
@@ -83,15 +130,15 @@ const route = (method: Method) =>
             message:
               "Specify --text, --json or --status for an empty response.",
           });
-        const headers = new Map<string, string>();
-        for (const line of o.header) {
-          const split = line.indexOf(":");
-          const rawName = line.slice(0, split);
-          const name = rawName.toLowerCase();
-          if (split < 1 || !Schema.is(HeaderName)(rawName) || headers.has(name))
-            return yield* invalidField("INVALID_HEADER", "headers");
-          headers.set(name, line.slice(split + 1));
-        }
+        const headers = yield* parseHeaders(o.header);
+        const match = yield* matchInput(o);
+        const priority = Option.isSome(o.priority)
+          ? yield* Schema.decodeUnknownEffect(Schema.FiniteFromString)(
+              o.priority.value,
+            ).pipe(
+              Effect.mapError(() => invalidField("INVALID_FIELD", "priority")),
+            )
+          : undefined;
         const json = yield* parseFlag(o.json, parseJson, "json");
         const status = yield* parseFlag(o.status, parseStatus, "status");
         const result = yield* Operations.stub({
@@ -100,7 +147,8 @@ const route = (method: Method) =>
           ...(Option.isSome(o.text) ? { text: o.text.value } : {}),
           ...(json === undefined ? {} : { json }),
           ...(status === undefined ? {} : { status }),
-          headers: Object.fromEntries(headers),
+          headers,
+          match: { ...match, ...(priority === undefined ? {} : { priority }) },
         });
         yield* print(result, o.format);
       }).pipe(Effect.provide(DaemonClient.layer(o.session))),
@@ -126,16 +174,25 @@ const common = { session, format };
 const addressed = { ...common, address: Argument.String("target") };
 const filtered = {
   ...addressed,
+  ...matchFlags,
+  rule: Flag.String("rule").pipe(Flag.optional),
+  explain: Flag.Boolean("explain").pipe(Flag.withDefault(false)),
+  unmatched: Flag.Boolean("unmatched").pipe(Flag.withDefault(false)),
   method: Flag.String("method").pipe(Flag.optional),
   matched: Flag.String("matched").pipe(Flag.optional),
 };
-const filters = Effect.fnUntraced(function* (options: {
-  address: string;
-  method: Option.Option<string>;
-  matched: Option.Option<string>;
-  times?: string;
-  timeoutMs?: string;
-}) {
+const filters = Effect.fnUntraced(function* (
+  options: MatchFlags & {
+    rule: Option.Option<string>;
+    explain: boolean;
+    unmatched: boolean;
+    address: string;
+    method: Option.Option<string>;
+    matched: Option.Option<string>;
+    times?: string;
+    timeoutMs?: string;
+  },
+) {
   const { address, method, matched, times, timeoutMs } = options;
   const numeric = (raw: string, field: string) =>
     Schema.decodeUnknownEffect(
@@ -146,8 +203,14 @@ const filters = Effect.fnUntraced(function* (options: {
   const location = address.includes("/")
     ? yield* target(address)
     : yield* stopTarget(address);
+  if (options.unmatched && Option.isSome(matched))
+    return yield* invalidField("INVALID_FIELD", "matched");
   return {
     ...location,
+    ...(yield* matchInput(options)),
+    explain: options.explain,
+    ...(options.unmatched ? { matched: false } : {}),
+    ...(Option.isSome(options.rule) ? { ruleId: options.rule.value } : {}),
     ...(Option.isSome(method) ? { method: method.value } : {}),
     ...(Option.isSome(matched)
       ? {
@@ -182,7 +245,18 @@ const inspect = (
       case "Rules":
         return yield* Console.log(
           result.rules
-            .map((r) => r.method + " " + r.path + " → " + r.status)
+            .map((r) =>
+              [
+                r.ruleId,
+                r.method,
+                r.path,
+                "→",
+                r.status,
+                "priority",
+                r.priority,
+                r.conditions.join(", ") || "default",
+              ].join(" "),
+            )
             .join("\n") || "No rules",
         );
       case "Verified":
@@ -215,6 +289,8 @@ const root = Command.make("stubd").pipe(
       "capture",
       {
         ...addressed,
+        query: Flag.Boolean("query").pipe(Flag.withDefault(false)),
+        headers: Flag.String("header").pipe(Flag.atLeast(0)),
         enabled: Argument.String("mode"),
       },
       (o) =>
@@ -228,7 +304,7 @@ const root = Command.make("stubd").pipe(
             )(o.enabled).pipe(
               Effect.mapError(() => invalidField("INVALID_FIELD", "enabled")),
             );
-            return { port, enabled };
+            return { port, enabled, query: o.query, headers: o.headers };
           }),
         ),
     ).pipe(Command.withDescription(capture.description)),
@@ -254,6 +330,31 @@ const root = Command.make("stubd").pipe(
           tools,
           cli: {
             ...Operations.examples,
+            conditional: [
+              "post",
+              ":0/orders/:id/pay",
+              "--query",
+              "mode=test",
+              "--match-header",
+              "X-Version: 2",
+              "--match-json",
+              '{"card":"declined"}',
+              "--status",
+              "402",
+              "--format",
+              "json",
+            ],
+            explain: ["requests", ":<port>", "--explain", "--format", "json"],
+            verifyRule: [
+              "verify",
+              ":<port>",
+              "--rule",
+              "<ruleId>",
+              "--times",
+              "1",
+              "--format",
+              "json",
+            ],
             session:
               "Use STUBD_SESSION or --session to isolate a task. Stop each allocated port.",
           },

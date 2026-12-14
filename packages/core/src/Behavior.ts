@@ -19,7 +19,7 @@ const reserved = [
   "__proto__",
   "constructor",
 ];
-const namePattern = "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$";
+export const namePattern = "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$";
 const insensitive = (names: readonly string[]) =>
   "^(" +
   names.join("|").replace(/[a-z]/g, (c) => "[" + c + c.toUpperCase() + "]") +

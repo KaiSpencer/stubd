@@ -174,8 +174,8 @@ server. It has no public package stability commitment.
 - **Choose a target first.** The CLI and MCP decode method, path, response
   and requested port before dispatch. The register RPC sends the port and
   normalized RuleData. Session finds or creates a listener. Both SDKs and
-  the CLI build the same exact rule. Only method and encoded path determine
-  replacement identity. Static behavior stores the status, normalized headers
+  the CLI build the same rule. Method, encoded path pattern and canonical request
+  conditions determine identity. Priority and behavior can change in place. Static behavior stores the status, normalized headers
   and a tagged empty, text or JSON body. The same HttpResponse schema normalizes decoded
   rules and SDK inputs, freezes a private snapshot and prepares the body once.
   A future interceptor should select an engine
@@ -183,7 +183,8 @@ server. It has no public package stability commitment.
   Identical paths on different origins must remain independent.
 - **Resolve in the request path.** Effect Scope owns the engine. The owner
   keeps register and gives adapters only resolve. Supply method and the encoded
-  path plus query. The engine decides exact matching and idempotent replacement.
+  path plus query, lowercase header names and an optional lazy body reader.
+  The engine pins one rule snapshot across body reads.
   It does no network I/O. The daemon receives control operations only.
 - **Interpret the decision.** Respond carries data the adapter can turn into
   its native response. Unmatched conveys no permission to contact an upstream.
@@ -195,8 +196,10 @@ server. It has no public package stability commitment.
 The private [Fetch adapter](packages/platform-web/src/index.ts) takes a native
 Request and returns a fresh Response for each match. It leaves bodies untouched
 and returns undefined on a miss so the host can choose its fallback. The web
-workspace alone opts into WebWorker types. The engine only needs method and
-target, and the standalone listener uses Effect HTTP directly.
+workspace alone opts into WebWorker types. Body-dependent resolution without an inspection
+capability fails with BodyUnavailable. Never forward on that failure. The
+standalone listener shares one bounded read between resolution, live waits
+and opt-in capture. Only sanitized summaries enter history by default.
 
 A future MSW integration can wrap resolve in a handler and let MSW retain
 ownership of request interception, handler ordering and passthrough. Keep
@@ -212,8 +215,8 @@ Keep the examples executable. The discovery contracts use Ajv to compare
 the emitted JSON Schema with the Effect decoder. Header names must also be
 unique ignoring case, which the runtime enforces across keys.
 
-The v3 session socket carries rules and inspection operations. A live v1 or v2 socket in a session
-without a v3 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
+The v4 session socket carries rules and inspection operations. A live v1, v2 or v3 socket in a session
+without a v4 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
 Bump the socket version for incompatible RPC changes and test both registration
 and stop against a legacy peer. Never replay a mutation to discover compatibility.
 

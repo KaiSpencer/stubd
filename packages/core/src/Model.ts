@@ -2,7 +2,17 @@ import * as Http from "./Http.js";
 import * as Response from "./Response.js";
 import * as Rule from "./Rule.js";
 import { Schema as S } from "effect";
-import { Change, Path, Method, RuleData } from "./RuleData.js";
+import {
+  RuleId,
+  Conditions,
+  validConditions,
+  MatchOptions,
+  HeaderName,
+  Change,
+  Path,
+  Method,
+  RuleData,
+} from "./RuleData.js";
 import { ResponseBody, validResponse } from "./ResponseInput.js";
 export * from "./ResponseInput.js";
 export * from "./RuleData.js";
@@ -33,12 +43,14 @@ export const Get = S.Struct({
   port: RequestedPort,
   path: Path,
   text: S.String,
+  match: S.optionalKey(MatchOptions),
 });
 export const Stub = S.Struct({
   port: RequestedPort,
   path: Path,
   method: Method,
   ...ResponseBody.fields,
+  match: S.optionalKey(MatchOptions),
 }).check(validResponse);
 export const Register = S.Struct({ port: RequestedPort, rule: RuleData });
 export type Register = typeof Register.Type;
@@ -47,6 +59,7 @@ export const Registration = S.TaggedStruct("Registered", {
   port: Port,
   url: ListenerUrl,
   action: Change,
+  ruleId: RuleId,
 });
 export const Disposal = S.TaggedStruct("Disposed", {
   port: Port,
@@ -58,28 +71,46 @@ export type Registration = typeof Registration.Type;
 export type Disposal = typeof Disposal.Type;
 
 export { Http, Response, Rule };
-export const exactRule = (method: Method, path: Path, response: ResponseBody) =>
-  Rule.respond(Http.exact(method)(path), Response.from(response));
+export const exactRule = (
+  method: Method,
+  path: Path,
+  response: ResponseBody,
+  options?: MatchOptions,
+) =>
+  Rule.respond(
+    options
+      ? Http.exact(method)(path).pipe(Http.matching(options))
+      : Http.exact(method)(path),
+    Response.from(response),
+  );
 
 export const Filter = S.Struct({
   method: S.optionalKey(Method),
   path: S.optionalKey(Path),
   matched: S.optionalKey(S.Boolean),
-});
+  ruleId: S.optionalKey(RuleId),
+  explain: S.optionalKey(S.Boolean),
+  ...Conditions.fields,
+}).check(validConditions);
 export type RequestFilter = Omit<typeof Filter.Type, "path"> & {
   readonly path?: string;
 };
 export const Verify = S.Struct({
   ...Filter.fields,
   times: S.Int.check(S.isGreaterThanOrEqualTo(0)),
-});
+}).check(validConditions);
 export const Wait = S.Struct({
   ...Filter.fields,
   timeoutMs: S.optionalKey(
     S.Int.check(S.isBetween({ minimum: 1, maximum: 60000 })),
   ),
+}).check(validConditions);
+export const Capture = S.Struct({
+  enabled: S.Boolean,
+  query: S.optionalKey(S.Boolean),
+  headers: S.optionalKey(S.Array(HeaderName)),
 });
-export const Capture = S.Struct({ enabled: S.Boolean });
+export type CaptureOptions = Omit<typeof Capture.Type, "enabled">;
 export const RecordedRequest = S.Struct({
   id: S.Int,
   timestamp: S.Int,
@@ -89,6 +120,11 @@ export const RecordedRequest = S.Struct({
   status: S.Int,
   headers: S.Record(S.String, S.String),
   headersTruncated: S.Boolean,
+  ruleId: S.optionalKey(RuleId),
+  explanations: S.optionalKey(S.Array(S.String)),
+  query: S.optionalKey(S.Array(S.Tuple([S.String, S.String]))),
+  redacted: S.optionalKey(S.Array(S.String)),
+  validJson: S.optionalKey(S.Boolean),
   capture: S.Literals(["off", "captured", "too-large", "unavailable"]),
   body: S.optionalKey(S.Json),
 });
@@ -105,7 +141,16 @@ export const Observed = S.TaggedStruct("Observed", {
 export const Cleared = S.TaggedStruct("Cleared", { count: S.Int });
 export const Capturing = S.TaggedStruct("Capturing", Capture.fields);
 export const Rules = S.TaggedStruct("Rules", {
-  rules: S.Array(S.Struct({ method: Method, path: Path, status: S.Int })),
+  rules: S.Array(
+    S.Struct({
+      method: Method,
+      path: Path,
+      status: S.Int,
+      ruleId: RuleId,
+      priority: S.Int,
+      conditions: S.Array(S.String),
+    }),
+  ),
 });
 export const Listeners = S.TaggedStruct("Listeners", { ports: S.Array(Port) });
 export type History = typeof History.Type;
