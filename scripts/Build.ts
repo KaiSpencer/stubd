@@ -83,7 +83,13 @@ export async function buildPackage(dir: string) {
       {
         name: manifest.name,
         version: manifest.version,
-        private: true,
+        description:
+          "Stub local HTTP endpoints from your shell, coding agent or tests.",
+        repository: {
+          type: "git",
+          url: "git+https://github.com/KaiSpencer/stubd.git",
+        },
+        publishConfig: { access: "public" },
         license: manifest.license,
         type: "module",
         files: ["cli.js", "node/*.js", "types/**/*.d.ts", "bun/*.js"],

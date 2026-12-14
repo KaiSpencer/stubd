@@ -3,6 +3,19 @@
 Give a local HTTP endpoint a response from your shell, coding agent, or test.
 This first slice serves static text for an exact GET path on IPv4 loopback.
 
+## Quick start
+
+Use Node.js (tested on Node 26) on macOS or Linux.
+
+```sh
+npx stubd get :2222/hello --text 'hello'
+curl http://127.0.0.1:2222/hello
+npx stubd stop :2222
+```
+
+For the SDK, run `npm install -D stubd`. For an MCP stdio client, use
+command `npx` with arguments `["-y", "stubd", "mcp"]`.
+
 ## Try it from the checkout
 
 Use the dated Bun canary in .bun-version. No global installation of stubd is needed.
@@ -37,7 +50,7 @@ internal failures exit 1. A deadline (`REQUEST_TIMEOUT`) or lost reply
 (`OUTCOME_UNKNOWN`) means the command may already have succeeded. Stubd
 does not retry it. Repeating a port-zero request can create a second listener.
 
-Configure an MCP stdio client with command `bun`
+From the checkout, configure an MCP stdio client with command `bun`
 and arguments `["/absolute/path/to/stubd/apps/cli/src/main.ts","mcp"]`.
 MCP exposes the same get and stop operations.
 
@@ -50,7 +63,7 @@ Other processes on the machine can read the HTTP responses. Use synthetic data.
 ## In tests
 
 The SDK owns its listener in process. It needs no daemon or project config.
-The local build provides `stubd` and `stubd/effect` via conditional exports.
+The package provides `stubd` and `stubd/effect` via conditional exports.
 
 ```ts
 import { stub } from "stubd"
