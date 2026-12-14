@@ -14,14 +14,17 @@ test("literal segments, priority, stable updates, and repeated decoded query val
     headers: { "X-Mode": " test " },
   };
   const rule = await api.get("/orders/:id/items", { status: 201 }, match);
-  const target = "/orders/42/items?empty=&tag=b&tag=a+b&tag=b&extra=1";
-  const get = async (path = target) =>
-    (await fetch(api.url + path, { headers: { "x-mode": "test" } })).status;
+  const get = async (id = "42", query = "empty=&tag=b&tag=a+b&tag=b&extra=1") =>
+    (
+      await fetch(`${api.url}/orders/${id}/items?${query}`, {
+        headers: { "x-mode": "test" },
+      })
+    ).status;
   expect(await get()).toBe(201);
-  expect(await get(target.replace("&tag=b", ""))).toBe(403);
-  expect(await get(target.replace("42", "%2F"))).toBe(201);
-  expect(await get(target.replace("42", ""))).toBe(404);
-  expect(await get(target.replace("42", "a/b"))).toBe(404);
+  expect(await get("42", "empty=&tag=a+b&tag=b&extra=1")).toBe(403);
+  expect(await get("%2F")).toBe(201);
+  expect(await get("")).toBe(404);
+  expect(await get("a/b")).toBe(404);
   expect(
     await api.get(
       "/orders/:id/items",
