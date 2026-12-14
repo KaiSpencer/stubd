@@ -1,7 +1,8 @@
-import { expect } from "bun:test";
+import { rejects } from "node:assert/strict";
 
 export async function closed(url: string) {
-  await expect(
+  await rejects(
     fetch(url, { keepalive: false, signal: AbortSignal.timeout(1000) }),
-  ).rejects.toMatchObject({ code: "ECONNREFUSED" });
+    { code: "ECONNREFUSED" },
+  );
 }

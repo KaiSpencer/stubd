@@ -1,6 +1,10 @@
 import { resolve } from "node:path";
 import { expect } from "bun:test";
-import { registration } from "../e2e/Protocol";
+import { disposal, registration } from "../e2e/Protocol";
+
+const uid = process.getuid?.();
+if (uid === undefined) throw new Error("Process journeys require POSIX");
+export const socketDir = "/tmp/stubd-" + uid;
 
 export function shell(overrides: Record<string, string> = {}, cwd = "/tmp") {
   const session = crypto.randomUUID();
@@ -47,25 +51,32 @@ export function shell(overrides: Record<string, string> = {}, cwd = "/tmp") {
     const { status, out, err } = await run(...args);
     // Startup journeys intentionally let the CLI launch its own daemon.
     // Capture a successful allocation before a stderr assertion can fail.
-    if (args[0] === "get" && status === 0) {
+    if (args[0] === "get" && status === 0 && (err || code !== 0)) {
       const result = registration(JSON.parse(out));
-      if (err || code !== 0)
-        await run("stop", ":" + result.port, "--format", "json");
-      expect(status, err + out).toBe(code);
-      expect(err).toBe("");
-      return result;
+      await run("stop", ":" + result.port, "--format", "json");
     }
     expect(status, err + out).toBe(code);
     expect(err).toBe("");
-    return JSON.parse(out);
+    const output: unknown = JSON.parse(out);
+    return output;
   };
   const get = async (
     port: number,
     path: string,
     text: string,
   ): Promise<ReturnType<typeof registration>> =>
-    invoke(0, "get", ":" + port + path, "--text", text, "--format", "json");
+    registration(
+      await invoke(
+        0,
+        "get",
+        ":" + port + path,
+        "--text",
+        text,
+        "--format",
+        "json",
+      ),
+    );
   const stop = async (port: number) =>
-    invoke(0, "stop", ":" + port, "--format", "json");
+    disposal(await invoke(0, "stop", ":" + port, "--format", "json"));
   return { session, spawn, run, cancel, invoke, get, stop };
 }

@@ -49,9 +49,10 @@ if (stage === "all" || stage === "quality") {
     "package.json",
     "tsconfig.json",
     "tsconfig.base.json",
+    ".vscode/settings.json",
   ]);
-  run([bun, "lint", "--max-warnings=0", ...files]);
-  run([bun, "check"]);
+  run([bun, "lint", "--type-aware", "--max-warnings=0", ...files]);
+  run([bun, "run", "check:effect"]);
   for (const project of new Bun.Glob(
     "{apps,packages}/*/tsconfig.json",
   ).scanSync("."))

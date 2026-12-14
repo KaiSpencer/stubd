@@ -1,6 +1,14 @@
+import { Schema } from "effect";
+import { Diagnostic } from "../../packages/core/src";
 import { expect, test } from "bun:test";
 import { ownDaemon } from "./daemon";
-import { registration, disposal, toolSuccess } from "../e2e/Protocol";
+import {
+  registration,
+  disposal,
+  toolSuccess,
+  toolFailure,
+  listedTools,
+} from "../e2e/Protocol";
 import { mcp } from "./mcp";
 import { closed } from "../contracts/http";
 import { shell } from "./shell";
@@ -12,26 +20,32 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
 
   try {
     await initialize();
-    expect((await rpc("tools/list", {})).tools).toEqual(
-      (await cli.invoke(0, "describe")).tools,
+    expect(listedTools(await rpc("tools/list", {})).tools).toEqual(
+      listedTools(await cli.invoke(0, "describe")).tools,
     );
-    const bad = await call("get", { port: 0, path: "/../", text: "bad" });
-    expect(bad.isError).toBeTrue();
+    const bad = toolFailure(
+      await call("get", { port: 0, path: "/../", text: "bad" }),
+    );
     expect(JSON.parse(bad.content[0].text)).toMatchObject({
       _tag: "InvalidTarget",
       code: "INVALID_TARGET",
     });
-    const malformed = await call("get", {
-      port: 65536,
-      path: "//hello",
-      extra: "sensitive payload",
-    });
-    expect(malformed.isError).toBeTrue();
-    expect(malformed.content[0].text).not.toContain("sensitive payload");
-    const issues = JSON.parse(malformed.content[0].text).issues;
-    expect(issues.map((i: { path: string[] }) => i.path[0])).toEqual(
-      expect.arrayContaining(["port", "path", "text", "extra"]),
+    const malformed = toolFailure(
+      await call("get", {
+        port: 65536,
+        path: "//hello",
+        extra: "sensitive payload",
+      }),
     );
+    expect(malformed.content[0].text).not.toContain("sensitive payload");
+    const error = Schema.decodeUnknownSync(Diagnostic)(
+      JSON.parse(malformed.content[0].text),
+    );
+    if (error._tag !== "InvalidTarget")
+      throw new Error("Expected InvalidTarget");
+    const paths = error.issues.map((issue) => issue.path[0]);
+    for (const key of ["port", "path", "text", "extra"])
+      expect(paths).toContain(key);
     const reply = await call("get", {
       port: 0,
       path: "/other",
