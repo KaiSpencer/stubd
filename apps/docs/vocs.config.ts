@@ -7,7 +7,7 @@ export default defineConfig({
   accentColor: "light-dark(#4545cf, #a8b4ff)",
   iconUrl: "/loop.svg",
   head: { script: [{ src: "/_vercel/insights/script.js", async: true }] },
-  socials: [{ icon: "github", link: "https://github.com/KaiSpencer/stubd" }],
+  socials: [{ icon: "github", link: "https://github.com/stubd/stubd" }],
   sidebar: [
     {
       text: "Getting started",

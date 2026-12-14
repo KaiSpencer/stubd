@@ -43,8 +43,9 @@ use them. Other Effect warnings remain visible. Effect errors fail verification.
 
 ## Continuous integration
 
-The required GitHub Actions check is `CI`. Keep PRs up to date with main.
-The same gate runs for merge groups and pushes to main. Markdown-only PRs
+Once the required `CI` check passes, add the PR to the merge queue. GitHub
+tests it against the latest main and any PRs ahead of it. Resolve conflicts
+on the PR branch. The same gate runs on pushes to main. Markdown-only PRs
 skip verification after comparing the merge commit against its first parent.
 
 All jobs run on Linux x64. Reproduce the parallel checks locally with the
@@ -240,7 +241,7 @@ then commit the updated manifest, changelog, lockfile and consumed entries.
 
 On pushes to main, `release.yml` calls the same CI workflow used for PRs.
 After CI passes, a version bump stages the tested tarball through the GitHub
-`npm` environment. The npm trusted publisher is scoped to `KaiSpencer/stubd`,
+`npm` environment. The npm trusted publisher is scoped to `stubd/stubd`,
 `release.yml`, environment `npm`, with only `createStagedPackage` permission.
 Keep those settings aligned if you rename the workflow or environment.
 
