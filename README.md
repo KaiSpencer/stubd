@@ -6,9 +6,12 @@ stubd is a local HTTP mocking framework. Define responses from your terminal, in
 your tests or through a coding agent. Your app makes real HTTP requests, and you
 control what comes back.
 
-[Documentation](apps/docs/src/pages/index.mdx) · [Quickstart](apps/docs/src/pages/quickstart.mdx) · [Agent setup](apps/docs/src/pages/guides/agents.mdx)
+[Documentation](https://stubd.vercel.app/) · [Quickstart](https://stubd.vercel.app/quickstart) · [Agent setup](https://stubd.vercel.app/guides/agents)
 
 ## Try it with Node.js and npm
+
+Use Node.js on macOS or Linux (tested on Node 26). Run the commands below
+with `npx`, or install once with `npm install -g stubd` and use `stubd` directly.
 
 ```sh
 npx stubd get :2222/stock --text available
@@ -24,7 +27,7 @@ stubd serves text for exact GET paths on `127.0.0.1`. Unmatched requests return 
 
 ## Connect a coding agent
 
-Follow the [Codex, Claude Code or Cursor setup guide](apps/docs/src/pages/guides/agents.mdx).
+Follow the [Codex, Claude Code or Cursor setup guide](https://stubd.vercel.app/guides/agents).
 For clients that use `mcpServers`, add this configuration.
 
 ```json
@@ -61,7 +64,7 @@ await api.get("/orders/42/status", { text: "shipped" })
 assert.equal(await status(), "shipped")
 ```
 
-See the [JavaScript](apps/docs/src/pages/guides/javascript.mdx) and
-[Effect](apps/docs/src/pages/guides/effect.mdx) guides for complete tests.
+See the [JavaScript](https://stubd.vercel.app/guides/javascript) and
+[Effect](https://stubd.vercel.app/guides/effect) guides for complete tests.
 
 [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
