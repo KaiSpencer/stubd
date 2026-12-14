@@ -1,0 +1,60 @@
+name: Agent benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [t3/agent-evals-in-ci]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: ${{ matrix.model }} on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        model: [Qwen3-1.7B, Qwen3-4B-Instruct-2507, Qwen3.5-2B, Qwen3.5-4B]
+    env:
+      MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install OpenCode and llama.cpp
+        run: |
+          npm install --prefix "$RUNNER_TEMP/agent" --no-audit --no-fund opencode-ai@1.2.27
+          echo "$RUNNER_TEMP/agent/node_modules/.bin" >> "$GITHUB_PATH"
+          case "$RUNNER_ARCH" in
+            X64) arch=x64; sha=b959b714177c61bd86e0bb227c930513e592ca2d27b84b35dbc81bf879e02bd4 ;;
+            ARM64) arch=arm64; sha=45320ecbf1ace1bc87180f19fde7ee93c3b098a6cad04eaaa88909e3d31c9a53 ;;
+          esac
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/b13269/llama-b13269-bin-ubuntu-$arch.tar.gz" -o llama.tar.gz
+          echo "$sha  llama.tar.gz" | sha256sum -c -
+          mkdir llama
+          tar -xzf llama.tar.gz -C llama --strip-components=1
+          echo "$RUNNER_TEMP/llama" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/llama" >> "$GITHUB_ENV"
+      - name: Download verified Q4_K_M weights
+        run: |
+          case "$MODEL" in
+            Qwen3-1.7B) rev=d7f544eead698dbd1f15126ef60b45a1e1933222; sha=b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897 ;;
+            Qwen3-4B-Instruct-2507) rev=a06e946bb6b655725eafa393f4a9745d460374c9; sha=3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597 ;;
+            Qwen3.5-2B) rev=f6d5376be1edb4d416d56da11e5397a961aca8ae; sha=aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223 ;;
+            Qwen3.5-4B) rev=e87f176479d0855a907a41277aca2f8ee7a09523; sha=00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4 ;;
+          esac
+          curl -fLsS --retry 3 "https://huggingface.co/unsloth/$MODEL-GGUF/resolve/$rev/$MODEL-Q4_K_M.gguf" -o model.gguf
+          echo "DOWNLOAD=$SECONDS" >> "$GITHUB_ENV"
+          echo "$sha  model.gguf" | sha256sum -c -
+      - name: Benchmark inference and five isolated MCP sessions
+        run: python3 benchmarks/agent/run.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ matrix.model }}-${{ runner.arch }}
+          path: result.json
+          retention-days: 7
