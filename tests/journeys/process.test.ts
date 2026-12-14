@@ -8,7 +8,7 @@ import { closed } from "../contracts/http";
 import { shell, socketDir } from "./shell";
 
 const dir = socketDir;
-const pathFor = (session: string) => dir + "/v2-" + session + ".sock";
+const pathFor = (session: string) => dir + "/v3-" + session + ".sock";
 test("SIGTERM runs daemon scope finalizers", async () => {
   const cli = shell();
   const path = pathFor(cli.session);
@@ -116,29 +116,33 @@ test("session cleanup releases a listener even if the caller lost the reply", as
   await closed(url);
 }, 15000);
 
-test("legacy sessions fail discovery before registration or stop can dispatch", async () => {
-  const cli = shell();
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  let bytes = 0;
-  const legacy = createServer((socket) =>
-    socket.on("data", (data) => {
-      bytes += data.length;
-    }),
-  );
-  legacy.listen(dir + "/v1-" + cli.session + ".sock");
-  await once(legacy, "listening");
-  try {
-    for (const args of [
-      ["get", ":0/x", "--text", "ok"],
-      ["stop", ":2222"],
-    ]) {
-      const result = failure(await cli.invoke(2, ...args, "--format", "json"));
-      expect(result.code).toBe("INCOMPATIBLE_PROTOCOL");
-      expect(result.suggestion).toContain("--session");
+for (const version of [1, 2])
+  test("v" + version + " sessions fail discovery before dispatch", async () => {
+    const cli = shell();
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    let bytes = 0;
+    const legacy = createServer((socket) =>
+      socket.on("data", (data) => {
+        bytes += data.length;
+      }),
+    );
+    legacy.listen(dir + "/v" + version + "-" + cli.session + ".sock");
+    await once(legacy, "listening");
+    try {
+      for (const args of [
+        ["get", ":0/x", "--text", "ok"],
+        ["stop", ":2222"],
+        ["clear", ":2222"],
+      ]) {
+        const result = failure(
+          await cli.invoke(2, ...args, "--format", "json"),
+        );
+        expect(result.code).toBe("INCOMPATIBLE_PROTOCOL");
+        expect(result.suggestion).toContain("--session");
+      }
+      expect(bytes).toBe(0);
+      expect(existsSync(pathFor(cli.session))).toBeFalse();
+    } finally {
+      legacy.close();
     }
-    expect(bytes).toBe(0);
-    expect(existsSync(pathFor(cli.session))).toBeFalse();
-  } finally {
-    legacy.close();
-  }
-});
+  });

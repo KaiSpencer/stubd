@@ -121,3 +121,27 @@ e2e(
     },
   },
 );
+
+e2e("history distinguishes a stubbed 404 from an unmatched request", {
+  via: "all",
+  test: function* ({ stub, http }) {
+    yield* stub.route("post", "/items", { status: 404 });
+    yield* http.request("POST", "/items?secret=value", "private").expect(404);
+    yield* http.get("/items").expect(404);
+    const history = yield* stub.history();
+    expect(history.requests).toHaveLength(2);
+    expect(history.requests[0]).toMatchObject({
+      method: "POST",
+      path: "/items",
+      matched: true,
+      status: 404,
+      capture: "off",
+    });
+    expect(history.requests[1]).toMatchObject({
+      method: "GET",
+      matched: false,
+      status: 404,
+    });
+    expect(JSON.stringify(history)).not.toMatch(/private|secret/);
+  },
+});

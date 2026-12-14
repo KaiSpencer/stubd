@@ -1,4 +1,5 @@
-import { Context, Effect, Exit, Layer, Scope, Semaphore } from "effect";
+import { History } from "../../packages/core/src/Model";
+import { Schema, Context, Effect, Exit, Layer, Scope, Semaphore } from "effect";
 import { realpathSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, sep } from "node:path";
@@ -33,6 +34,7 @@ function entry(name: string) {
 
 type Verb = Lowercase<Method>;
 export interface Stub {
+  readonly history: () => Effect.Effect<History, RuleError>;
   readonly route: (
     verb: Verb,
     path: string,
@@ -57,6 +59,7 @@ const sdk = Effect.fn("Driver.sdk")(function* (target: "js" | "effect") {
     return {
       route: (verb: Verb, path: string, response: ResponseOptions) =>
         Effect.promise(() => server[verb](path, response)),
+      history: () => Effect.promise(() => server.history()),
       stop: () => stop,
     };
   }
@@ -67,6 +70,7 @@ const sdk = Effect.fn("Driver.sdk")(function* (target: "js" | "effect") {
   return {
     route: (verb: Verb, path: string, response: ResponseOptions) =>
       server[verb](path, response),
+    history: () => server.history(),
     stop: () => stop,
   };
 });
@@ -132,7 +136,17 @@ const processDriver = Effect.fn("Driver.process")(function* (
       strictEqual(result.port, port);
       strictEqual(result.action, "stopped");
     }).pipe((operation) => gate.withPermit(operation));
-  return { route, stop };
+  const history = () =>
+    gate.withPermit(
+      Effect.promise(async () =>
+        Schema.decodeUnknownSync(History)(
+          client
+            ? toolSuccess(await client.call("requests", { port }))
+            : await cli.invoke(0, "requests", ":" + port, "--format", "json"),
+        ),
+      ),
+    );
+  return { route, stop, history };
 });
 
 export const driverLayer = (target: Target) =>
@@ -145,6 +159,7 @@ export const driverLayer = (target: Target) =>
       return Driver.of({
         route: (verb, path, response) =>
           api.route(verb, path, response).pipe(Effect.map(registration)),
+        history: api.history,
         stop: api.stop,
       });
     }),

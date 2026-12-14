@@ -3,6 +3,7 @@ import * as Engine from "@stubd/core/engine";
 import {
   decodeSdkRule,
   type Method,
+  Rules,
   decodeRule,
   type Rule,
   invalid,
@@ -15,6 +16,7 @@ import {
   ServerClosed,
   type ResponseBody,
 } from "@stubd/core";
+import { makeHistory } from "./History";
 import { httpAdapter } from "./HttpAdapter";
 import { Transport } from "./Transport";
 
@@ -42,7 +44,10 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
   // Retire rule access before waiting for the transport to drain.
   const serving = yield* Scope.fork(yield* Effect.scope);
   const engine = yield* Engine.make;
-  yield* server.serve(httpAdapter(engine.resolve)).pipe(Scope.provide(serving));
+  const history = yield* makeHistory;
+  yield* server
+    .serve(httpAdapter(engine.resolve, history))
+    .pipe(Scope.provide(serving));
   const register = Effect.fnUntraced(function* (rule: Engine.RuleData) {
     const action = yield* engine
       .register(rule)
@@ -60,5 +65,22 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
   const use = Effect.fn("Server.use")(function* (rule: Rule.Rule) {
     return yield* register(yield* decodeRule(rule));
   });
-  return { port, url, route, use, register };
+  const rules = engine.rules.pipe(
+    Effect.mapError(() => new ServerClosed()),
+    Effect.map((rules) => Rules.make({ rules })),
+  );
+  const { requests, verify, waitFor, clear, capture } = history;
+  return {
+    port,
+    url,
+    route,
+    use,
+    register,
+    rules,
+    requests,
+    verify,
+    waitFor,
+    clear,
+    capture,
+  };
 });

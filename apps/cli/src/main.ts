@@ -9,6 +9,8 @@ import {
   type Method,
   target,
   type Registration,
+  type InvalidTarget,
+  type inspections,
   type Disposal,
 } from "@stubd/core";
 import { services, runMain } from "#platform";
@@ -118,9 +120,132 @@ const stop = Command.make(
       yield* print(yield* Operations.stop(rule), o.format);
     }).pipe(Effect.provide(DaemonClient.layer(o.session))),
 ).pipe(Command.withDescription("Release a listener by :port"));
+const { list, rules, clear, capture, requests, verify, waitFor } =
+  Operations.definitions;
+const common = { session, format };
+const addressed = { ...common, address: Argument.String("target") };
+const filtered = {
+  ...addressed,
+  method: Flag.String("method").pipe(Flag.optional),
+  matched: Flag.String("matched").pipe(Flag.optional),
+};
+const filters = Effect.fnUntraced(function* (options: {
+  address: string;
+  method: Option.Option<string>;
+  matched: Option.Option<string>;
+  times?: string;
+  timeoutMs?: string;
+}) {
+  const { address, method, matched, times, timeoutMs } = options;
+  const numeric = (raw: string, field: string) =>
+    Schema.decodeUnknownEffect(
+      Schema.String.check(Schema.isPattern(/^[0-9]+$/)).pipe(
+        Schema.decodeTo(Schema.FiniteFromString),
+      ),
+    )(raw).pipe(Effect.mapError(() => invalidField("INVALID_FIELD", field)));
+  const location = address.includes("/")
+    ? yield* target(address)
+    : yield* stopTarget(address);
+  return {
+    ...location,
+    ...(Option.isSome(method) ? { method: method.value } : {}),
+    ...(Option.isSome(matched)
+      ? {
+          matched: yield* Schema.decodeUnknownEffect(
+            Schema.Literals(["true", "false"]).transform([true, false]),
+          )(matched.value).pipe(
+            Effect.mapError(() => invalidField("INVALID_FIELD", "matched")),
+          ),
+        }
+      : {}),
+    ...(times === undefined ? {} : { times: yield* numeric(times, "times") }),
+    ...(timeoutMs === undefined
+      ? {}
+      : { timeoutMs: yield* numeric(timeoutMs, "timeoutMs") }),
+  };
+});
+type Inspection = (typeof Operations.definitions)[keyof typeof inspections];
+const inspect = (
+  operation: Inspection,
+  options: { session: string; format: string },
+  input: Effect.Effect<unknown, InvalidTarget>,
+) =>
+  Effect.gen(function* () {
+    const result = yield* operation.run(yield* input);
+    if (options.format === "json")
+      return yield* Console.log(JSON.stringify(result));
+    switch (result._tag) {
+      case "Listeners":
+        return yield* Console.log(
+          result.ports.map((p) => ":" + p).join("\n") || "No listeners",
+        );
+      case "Rules":
+        return yield* Console.log(
+          result.rules
+            .map((r) => r.method + " " + r.path + " → " + r.status)
+            .join("\n") || "No rules",
+        );
+      case "Verified":
+        return yield* Console.log("Verified", result.count, "requests");
+      case "Cleared":
+        return yield* Console.log("Cleared", result.count, "requests");
+      case "Capturing":
+        return yield* Console.log(
+          "Body capture",
+          result.enabled ? "on" : "off",
+        );
+      case "History":
+      case "Observed":
+        return yield* Console.log(JSON.stringify(result, null, 2));
+    }
+  }).pipe(Effect.provide(DaemonClient.layer(options.session)));
 const root = Command.make("stubd").pipe(
   Command.withSubcommands([
     ...methods.map(route),
+    Command.make("list", common, (o) =>
+      inspect(list, o, Effect.succeed({})),
+    ).pipe(Command.withDescription(list.description)),
+    Command.make("rules", addressed, (o) =>
+      inspect(rules, o, stopTarget(o.address)),
+    ).pipe(Command.withDescription(rules.description)),
+    Command.make("clear", addressed, (o) =>
+      inspect(clear, o, stopTarget(o.address)),
+    ).pipe(Command.withDescription(clear.description)),
+    Command.make(
+      "capture",
+      {
+        ...addressed,
+        enabled: Argument.String("mode"),
+      },
+      (o) =>
+        inspect(
+          capture,
+          o,
+          Effect.gen(function* () {
+            const { port } = yield* stopTarget(o.address);
+            const enabled = yield* Schema.decodeUnknownEffect(
+              Schema.Literals(["on", "off"]).transform([true, false]),
+            )(o.enabled).pipe(
+              Effect.mapError(() => invalidField("INVALID_FIELD", "enabled")),
+            );
+            return { port, enabled };
+          }),
+        ),
+    ).pipe(Command.withDescription(capture.description)),
+    Command.make("requests", filtered, (o) =>
+      inspect(requests, o, filters(o)),
+    ).pipe(Command.withDescription(requests.description)),
+    Command.make("verify", { ...filtered, times: Flag.String("times") }, (o) =>
+      inspect(verify, o, filters(o)),
+    ).pipe(Command.withDescription(verify.description)),
+    Command.make(
+      "wait-for",
+      {
+        ...filtered,
+        timeoutMs: Flag.String("timeout-ms").pipe(Flag.withDefault("5000")),
+      },
+      (o) => inspect(waitFor, o, filters(o)),
+    ).pipe(Command.withDescription(waitFor.description)),
     stop,
     Command.make("describe", {}, () =>
       Console.log(

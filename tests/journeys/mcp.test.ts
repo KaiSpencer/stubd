@@ -83,6 +83,40 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
     const { port, url } = registration(toolSuccess(reply));
     expect(await (await fetch(url)).text()).toBe("second");
     expect((await cli.get(port, "/other", "second")).action).toBe("unchanged");
+    expect(toolSuccess(await call("list", {}))).toEqual({
+      _tag: "Listeners",
+      ports: [port],
+    });
+    expect(toolSuccess(await call("rules", { port }))).toMatchObject({
+      rules: [{ method: "GET", path: "/other", status: 200 }],
+    });
+    expect(
+      toolSuccess(await call("verify", { port, path: "/other", times: 1 })),
+    ).toMatchObject({ count: 1 });
+    expect(
+      toolSuccess(await call("waitFor", { port, method: "GET" })),
+    ).toMatchObject({ request: { matched: true } });
+    const mismatch = toolFailure(await call("verify", { port, times: 0 }));
+    expect(JSON.parse(mismatch.content[0].text)).toMatchObject({
+      code: "VERIFICATION_FAILED",
+      actual: 1,
+    });
+    toolSuccess(await call("capture", { port, enabled: true }));
+    await fetch(url, { method: "POST", body: "sample" });
+    expect(
+      await cli.invoke(
+        0,
+        "requests",
+        ":" + port + "/other",
+        "--matched",
+        "false",
+        "--format",
+        "json",
+      ),
+    ).toMatchObject({ requests: [{ body: "sample", matched: false }] });
+    expect(toolSuccess(await call("clear", { port }))).toMatchObject({
+      count: 2,
+    });
     expect(disposal(toolSuccess(await call("stop", { port }))).action).toBe(
       "stopped",
     );

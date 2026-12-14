@@ -29,7 +29,13 @@ const post = await api.post("/items", {
   headers: { "X-Id": "1" },
 });
 assert.equal((await api.use(created)).action, "unchanged");
-const reply = await fetch(post.url, { method: "POST", body: "ignored" });
+await api.capture(true);
+const reply = await fetch(post.url, { method: "POST", body: "sample" });
+assert.equal((await api.waitFor({ path: "/items" })).body, "sample");
+assert.equal((await api.requests({ method: "POST" })).length, 1);
+await api.verify({ path: "/items", times: 1 });
+await api.clear();
+await api.capture(false);
 assert.equal(reply.status, 201);
 assert.equal(reply.headers.get("x-id"), "1");
 assert.deepEqual(await reply.json(), { id: 1 });
@@ -57,6 +63,11 @@ const invalidIssues = await Effect.runPromise(
         yield* Effect.promise(() => fetch(other.url).then((r) => r.text())),
         "world",
       );
+      yield* server.verify({ times: 1 });
+      assert.equal((yield* server.waitFor({ path: "/hello" })).status, 200);
+      assert.equal((yield* server.rules).rules.length, 1);
+      yield* server.clear;
+      assert.equal((yield* server.requests()).length, 0);
       const direct = Rule.respond(
         Http.post("/items"),
         Response.header(

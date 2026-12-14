@@ -60,3 +60,56 @@ export type Disposal = typeof Disposal.Type;
 export { Http, Response, Rule };
 export const exactRule = (method: Method, path: Path, response: ResponseBody) =>
   Rule.respond(Http.exact(method)(path), Response.from(response));
+
+export const Filter = S.Struct({
+  method: S.optionalKey(Method),
+  path: S.optionalKey(Path),
+  matched: S.optionalKey(S.Boolean),
+});
+export type RequestFilter = Omit<typeof Filter.Type, "path"> & {
+  readonly path?: string;
+};
+export const Verify = S.Struct({
+  ...Filter.fields,
+  times: S.Int.check(S.isGreaterThanOrEqualTo(0)),
+});
+export const Wait = S.Struct({
+  ...Filter.fields,
+  timeoutMs: S.optionalKey(
+    S.Int.check(S.isBetween({ minimum: 1, maximum: 60000 })),
+  ),
+});
+export const Capture = S.Struct({ enabled: S.Boolean });
+export const RecordedRequest = S.Struct({
+  id: S.Int,
+  timestamp: S.Int,
+  method: S.String,
+  path: S.String,
+  matched: S.Boolean,
+  status: S.Int,
+  headers: S.Record(S.String, S.String),
+  headersTruncated: S.Boolean,
+  capture: S.Literals(["off", "captured", "too-large", "unavailable"]),
+  body: S.optionalKey(S.Json),
+});
+export type RecordedRequest = typeof RecordedRequest.Type;
+export const History = S.TaggedStruct("History", {
+  requests: S.Array(RecordedRequest),
+  dropped: S.Int,
+  capturing: S.Boolean,
+});
+export const Verified = S.TaggedStruct("Verified", { count: S.Int });
+export const Observed = S.TaggedStruct("Observed", {
+  request: RecordedRequest,
+});
+export const Cleared = S.TaggedStruct("Cleared", { count: S.Int });
+export const Capturing = S.TaggedStruct("Capturing", Capture.fields);
+export const Rules = S.TaggedStruct("Rules", {
+  rules: S.Array(S.Struct({ method: Method, path: Path, status: S.Int })),
+});
+export const Listeners = S.TaggedStruct("Listeners", { ports: S.Array(Port) });
+export type History = typeof History.Type;
+export type Rules = typeof Rules.Type;
+export type Verified = typeof Verified.Type;
+export type Cleared = typeof Cleared.Type;
+export type Capturing = typeof Capturing.Type;
