@@ -28,6 +28,11 @@
     "verify:changed": "bun scripts/Verify.ts --changed",
     "build:local": "bun scripts/Build.ts",
     "test:e2e": "bun scripts/E2E.ts",
-    "bench": "bun benchmarks/Smoke.ts"
+    "bench": "bun benchmarks/Smoke.ts",
+    "docs": "bun run --cwd apps/docs dev",
+    "docs:build": "bun run --cwd apps/docs build"
+  },
+  "overrides": {
+    "toml": "5.0.1"
   }
 }

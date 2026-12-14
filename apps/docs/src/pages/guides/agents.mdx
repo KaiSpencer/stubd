@@ -1,0 +1,43 @@
+# Coding agents and MCP
+
+Give an agent a local dependency it can change without editing your app. Use the shell if the agent can run commands in the checkout, or connect a Model Context Protocol (MCP) client over stdio.
+
+## Discover the commands
+
+```sh
+bun run dev describe
+```
+
+Read `tools` for input and output schemas and `cli` for argument arrays. Use `--format json` for [shell operations](/reference/cli). Fetch `/llms.txt` on this site for a page index, or append `.md` to a guide URL for its Markdown.
+
+## Connect a client
+
+After [installation](/installation), run `pwd` in the checkout. Replace the absolute path below and choose a session name unique to the task. For clients that accept `mcpServers`, use this configuration.
+
+```json
+{
+  "mcpServers": {
+    "stubd": {
+      "command": "bun",
+      "args": ["/absolute/path/to/stubd/apps/cli/src/main.ts", "mcp"],
+      "env": { "STUBD_SESSION": "shop-42" }
+    }
+  }
+}
+```
+
+If the client cannot find Bun, use the absolute path printed by `command -v bun`. Restart the client and check that `tools/list` returns `get` and `stop`.
+
+## Try a task
+
+> Use stubd to serve “available” at GET /stock on a fresh port. Fetch the returned URL, then change the same route to “sold-out” and verify it again. Stop the listener even if a check fails. Report both response bodies.
+
+The first `get` arguments are:
+
+```json
+{ "port": 0, "path": "/stock", "text": "available" }
+```
+
+Check `isError` before reading `structuredContent`. Save the returned `port` and `url`. If the port was 52368, the next `get` takes `{"port":52368,"path":"/stock","text":"sold-out"}` and `stop` takes `{"port":52368}`.
+
+Closing the client leaves the listener running. Recover a known port from the same session with `bun run dev stop :52368 --session shop-42`. Never automatically replay a command after a [lost reply](/reference/errors).

@@ -1,0 +1,25 @@
+# Sessions and ports
+
+The process that creates a listener determines how long it lives. Choose the owner before you decide how to clean up.
+
+| Interface   | Owner                         | Release                              |
+| ----------- | ----------------------------- | ------------------------------------ |
+| CLI and MCP | Local daemon for the session  | `stop` with the assigned port        |
+| JavaScript  | Server in the calling process | `await using` or `await api.close()` |
+| Effect      | Server in the calling process | Close its Effect scope               |
+
+## Share a session
+
+A shell and an MCP client using the same session can update each other's routes. Set `STUBD_SESSION` or supply `--session`. The default is `default`. Use 1–40 letters, digits, underscores or hyphens.
+
+Rules stay in memory after a CLI command exits or an MCP client disconnects. The daemon exits when its last listener stops. Stopping a port releases all paths on that listener. There is no per-path stop.
+
+## Allocate a port
+
+Use `:0/stock` to ask the operating system for a free port. Save the returned number immediately. Use that number for every additional route, update and stop. A second port-zero request opens a second server.
+
+Sessions separate ownership. They still share the machine's port space. Two sessions cannot both bind `127.0.0.1:2222`. A stop in the wrong session can report `absent` while the original listener still responds.
+
+## Keep fixtures local
+
+Listeners bind to `127.0.0.1`. A client in another container may have its own loopback interface. Run the client and stub in the same network namespace. Other local processes can read the responses, so keep credentials and real customer data out of fixtures.

@@ -1,0 +1,40 @@
+# Run tests in parallel
+
+Two tests can both own `/stock` and return different answers. Give each one a fresh listener so test ordering cannot change the result.
+
+## One port per test
+
+```ts
+import assert from "node:assert/strict";
+import { stub } from "stubd";
+
+async function check(text: string) {
+  await using api = await stub();
+  const route = await api.get("/stock", { text });
+  const response = await fetch(route.url);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), text);
+}
+
+await Promise.all([check("available"), check("sold-out")]);
+```
+
+The operating system allocates each port as the listener opens. There's no gap between checking whether a port is free and binding it.
+
+## One session per worker
+
+For shell jobs, give each worker a unique session and request port zero once. This example uses `jq` to keep the assigned port for cleanup.
+
+```sh
+(
+  set -eu
+  export STUBD_SESSION=worker-$$
+  result=$(bun run dev get :0/stock --text available --format json)
+  port=$(printf '%s' "$result" | jq -er .port)
+  trap 'bun run dev stop ":${port}"' EXIT
+  curl -fsS "http://127.0.0.1:$port/stock"
+  bun run dev get ":$port/stock" --text sold-out
+)
+```
+
+Use a job-specific ID if several workers share the same shell PID. A second `:0` creates another listener. If the first reply goes missing, [check the outcome](/reference/errors) before continuing.

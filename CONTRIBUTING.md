@@ -178,3 +178,15 @@ between idle checks. Both accept integer milliseconds from 1 through 60000.
 The daemon needs two idle checks before shutdown. A failure during discovery yields SESSION_UNAVAILABLE. Once an RPC starts,
 a deadline yields REQUEST_TIMEOUT and a lost reply yields OUTCOME_UNKNOWN.
 Neither triggers a replay. Inspect structured diagnostics without echoing response bodies.
+
+## Documentation
+
+Run `bun run docs` from the checkout for the Vocs dev server. Edit pages under
+`apps/docs/src/pages` and update the sidebar in `apps/docs/vocs.config.ts`.
+The quality stage runs `bun run docs:build` with dead-link checking. The artifact
+stage type-checks and runs each plain `ts` fence as a standalone Node module
+against the installed tarball. Label non-executable signatures with `ts [Signature]`.
+
+The Vercel project uses `apps/docs` as its root, installs from the workspace
+root and builds with `bun run build`. The workspace override for `toml` keeps
+Vocs' transitive frontmatter parser on a patched version.

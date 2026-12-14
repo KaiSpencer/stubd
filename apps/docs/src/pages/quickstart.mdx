@@ -1,0 +1,46 @@
+# Quickstart
+
+After [installation](/installation), stay in the checkout and use the same terminal throughout. You'll change what a stock lookup returns without restarting the client.
+
+## Start a listener
+
+```sh
+export STUBD_SESSION=stock-$$
+bun run dev get :2222/stock --text available --format json
+```
+
+```json
+{
+  "_tag": "Registered",
+  "port": 2222,
+  "url": "http://127.0.0.1:2222/stock",
+  "action": "created"
+}
+```
+
+The command exits. A local daemon keeps serving the route. If port 2222 is busy, [allocate a free port](/guides/parallel) and substitute it below.
+
+## Make a real request
+
+```sh
+curl -i http://127.0.0.1:2222/stock
+```
+
+Expect HTTP 200 and the body `available`. Try `/stock/` with a trailing slash to see an unmatched request return 404.
+
+## Change the answer
+
+```sh
+bun run dev get :2222/stock --text sold-out --format json
+curl http://127.0.0.1:2222/stock
+```
+
+The action is `updated` and curl prints `sold-out`. Repeat the same registration and the action becomes `unchanged`.
+
+## Clean up
+
+```sh
+bun run dev stop :2222 --format json
+```
+
+Expect `stopped`. A second stop reports `absent`. This removes every route on the port. Next, [connect your own client](/guides/endpoint).

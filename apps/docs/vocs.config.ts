@@ -1,0 +1,46 @@
+import { defineConfig } from "vocs/config";
+
+export default defineConfig({
+  title: "stubd",
+  description:
+    "Serve local HTTP responses from a shell, a coding agent or a test.",
+  accentColor: "light-dark(#4545cf, #a8b4ff)",
+  iconUrl: "/loop.svg",
+  socials: [{ icon: "github", link: "https://github.com/KaiSpencer/stubd" }],
+  sidebar: [
+    {
+      text: "Getting started",
+      items: [
+        { text: "Introduction", link: "/" },
+        { text: "Installation", link: "/installation" },
+        { text: "Quickstart", link: "/quickstart" },
+      ],
+    },
+    {
+      text: "Guides",
+      items: [
+        { text: "Stub an HTTP endpoint", link: "/guides/endpoint" },
+        { text: "Test with JavaScript", link: "/guides/javascript" },
+        { text: "Test with Effect", link: "/guides/effect" },
+        { text: "Coding agents and MCP", link: "/guides/agents" },
+        { text: "Run tests in parallel", link: "/guides/parallel" },
+      ],
+    },
+    {
+      text: "Concepts",
+      items: [
+        { text: "Rules and matching", link: "/concepts/rules" },
+        { text: "Sessions and ports", link: "/concepts/lifecycle" },
+      ],
+    },
+    {
+      text: "Reference",
+      items: [
+        { text: "CLI", link: "/reference/cli" },
+        { text: "JavaScript SDK", link: "/reference/javascript" },
+        { text: "Effect SDK", link: "/reference/effect" },
+        { text: "Errors and troubleshooting", link: "/reference/errors" },
+      ],
+    },
+  ],
+});

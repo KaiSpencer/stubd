@@ -3,6 +3,8 @@
 Give a local HTTP endpoint a response from your shell, coding agent, or test.
 This first slice serves static text for an exact GET path on IPv4 loopback.
 
+[Documentation](apps/docs/src/pages/index.mdx) · [Quickstart](apps/docs/src/pages/quickstart.mdx) · [Agent setup](apps/docs/src/pages/guides/agents.mdx)
+
 ## Try it from the checkout
 
 Use the dated Bun canary in .bun-version. No global installation of stubd is needed.

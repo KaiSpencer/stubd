@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 144" fill="none">
+  <rect width="600" height="144" rx="14" fill="#eef2ff"/>
+  <g stroke-width="2.5" stroke-linejoin="round">
+    <path d="M137 53h326l-8-6m8 6-8 6" stroke="#4545cf"/>
+    <path d="M463 91H137l8-6m-8 6 8 6" stroke="#08775f"/>
+  </g>
+  <g font-family="monospace" font-size="18" text-anchor="middle">
+    <text x="74" y="78" fill="#182340">client</text>
+    <text x="526" y="78" fill="#182340" font-weight="bold">stubd</text>
+    <text x="300" y="38" fill="#4545cf">GET /stock</text>
+    <text x="300" y="119" fill="#08775f">200 OK · available</text>
+  </g>
+</svg>

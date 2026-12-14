@@ -1,0 +1,36 @@
+# Stub an HTTP endpoint
+
+Suppose your checkout app reads a stock service's base URL from `STOCK_URL` and requests `/stock`. You can exercise both branches of the UI while the service is offline.
+
+## Give the client a local base URL
+
+From the stubd checkout, register two paths on the same port.
+
+```sh
+export STUBD_SESSION=shop-$$
+bun run dev get :2222/stock --text available
+bun run dev get :2222/health --text ok
+export STOCK_URL=http://127.0.0.1:2222
+curl "$STOCK_URL/health"
+curl "$STOCK_URL/stock"
+```
+
+Launch your app with that environment variable. If you use another terminal, export the same `STOCK_URL` there. Point the client at the base URL only if it appends the path itself.
+
+## Exercise the empty state
+
+```sh
+bun run dev get :2222/stock --text sold-out
+curl "$STOCK_URL/stock?sku=42"
+```
+
+Refresh the app. It should read `sold-out`. The query doesn't select a different rule, so every SKU gets the same answer. Use separate [paths](/concepts/rules) if your client needs different fixtures.
+
+## Restore the app
+
+```sh
+bun run dev stop :2222
+unset STOCK_URL
+```
+
+Restart any process that inherited the local URL. Both routes disappear together. If you need to stop them independently, put them on separate ports.

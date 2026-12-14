@@ -1,0 +1,28 @@
+# Local HTTP stubs
+
+Give your app a predictable response while the service it calls is offline. With stubd, your client makes a real HTTP request to a server on your machine. You choose the text it gets back.
+
+![A client sends GET /stock to stubd and gets 200 OK with the body available.](/request.svg)
+
+## Try it in a terminal
+
+From an [installed checkout](/installation), run these commands in one shell.
+
+```sh
+export STUBD_SESSION=demo-$$
+bun run dev get :2222/stock --text available
+curl http://127.0.0.1:2222/stock
+bun run dev stop :2222
+```
+
+The [quickstart](/quickstart) shows how to change the response while your app is running.
+
+## Choose how to run it
+
+- **Developing locally?** [Point an app at a stub](/guides/endpoint) and edit its responses from the shell.
+- **Writing tests?** Give each test its own server with [JavaScript or TypeScript](/guides/javascript) or [Effect](/guides/effect). The test owns cleanup.
+- **Working with a coding agent?** [Connect over MCP](/guides/agents) or use the CLI's JSON output. Agents can read the documentation index at `/llms.txt`.
+
+## What can I stub?
+
+This development build serves static text for exact GET paths on IPv4 loopback. Other paths and methods return 404. There is no upstream fallback, request recording or custom status code. Use synthetic data because other processes on the machine can read responses.
