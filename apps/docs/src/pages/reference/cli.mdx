@@ -21,6 +21,8 @@ Pass `:port/path` and a required `--text` string. Quote text containing spaces. 
 
 The action is `created` for a new path, `updated` for a changed response or `unchanged` for an identical rule.
 
+When you request port zero, use the returned `port` for updates and `stop`. See the [shell example](/guides/parallel#shell-jobs).
+
 ## stop
 
 ```sh
@@ -35,7 +37,7 @@ Pass a concrete `:port` without a path. The action is `stopped` or `absent` if t
 
 ## describe
 
-`npx stubd describe` prints the version, tool descriptions, JSON schemas and CLI examples. Use the returned port for stop.
+`npx stubd describe` prints the version, tool descriptions, JSON schemas and CLI examples.
 
 ## mcp
 

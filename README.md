@@ -24,7 +24,8 @@ stubd serves text for exact GET paths on `127.0.0.1`. Unmatched requests return 
 
 ## Connect a coding agent
 
-Add this to your MCP client's configuration.
+Follow the [Codex, Claude Code or Cursor setup guide](apps/docs/src/pages/guides/agents.mdx).
+For clients that use `mcpServers`, add this configuration.
 
 ```json
 {
@@ -38,7 +39,8 @@ Add this to your MCP client's configuration.
 ```
 
 Restart the client and ask your agent to mock `GET /stock` on a free port,
-verify the response and stop the server. Agents with shell access can also
+verify the response and stop the server. Verification needs a shell or an
+HTTP tool that can reach the local server. Agents with shell access can also
 use `npx stubd describe` to discover commands and schemas.
 
 ## In tests

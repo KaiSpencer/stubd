@@ -4,7 +4,27 @@ If your agent can run shell commands, give it the [CLI quickstart](/quickstart).
 
 ## Add stubd
 
-With Node.js and npm installed, add this entry to your client's MCP configuration.
+Install Node.js and npm, then follow the steps for your client.
+
+### Codex
+
+Register stubd with the [Codex CLI](https://developers.openai.com/codex/mcp/).
+
+```sh
+codex mcp add stubd -- npx --yes stubd mcp
+```
+
+### Claude Code
+
+Run this in your project directory to add stubd to [Claude Code](https://code.claude.com/docs/en/mcp) for this project.
+
+```sh
+claude mcp add --transport stdio stubd -- npx --yes stubd mcp
+```
+
+### Cursor
+
+Create [`.cursor/mcp.json`](https://cursor.com/docs/context/mcp) in your project. If the file already exists, add just the `stubd` entry under `mcpServers`.
 
 ```json
 {
@@ -17,9 +37,9 @@ With Node.js and npm installed, add this entry to your client's MCP configuratio
 }
 ```
 
-Restart the client. You should see two tools, `get` and `stop`.
-
 ## Try a prompt
+
+Restart your client. Look for `get` to set a response and `stop` to close the server. To verify the response, your agent also needs a shell with `curl` or an HTTP tool that can reach `127.0.0.1` on the machine running stubd.
 
 > Mock GET /stock on a free port. Fetch it and check that it returns “available”. Change the same URL to return “sold-out” and check again. Stop the server when you're done, even if a check fails.
 
