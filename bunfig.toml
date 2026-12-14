@@ -2,6 +2,9 @@
 root = "./tests"
 pathIgnorePatterns = ["**/repos/**", "**/dist/**"]
 
+[fmt]
+ignorePatterns = ["packages/stubd/CHANGELOG.md"]
+
 [lint]
 ignorePatterns = ["repos/**", "dist/**"]
 
