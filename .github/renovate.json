@@ -1,0 +1,23 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "timezone": "Europe/London",
+  "schedule": ["* 0-6 * * 1"],
+  "ignorePaths": ["repos/**", "**/node_modules/**", "dist/**"],
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "workspace dependencies"
+    },
+    {
+      "description": "Update Effect with its vendored subtree and Bun with its tested revision.",
+      "matchPackageNames": ["effect", "@effect/**", "bun"],
+      "enabled": false
+    }
+  ]
+}
