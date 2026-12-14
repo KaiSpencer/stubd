@@ -5,6 +5,8 @@ import {
   VerificationFailed,
   HistoryIncomplete,
   WaitTimeout,
+  MatchOptions,
+  validConditions,
   Filter,
   Wait,
   Verify,
@@ -82,7 +84,10 @@ export const invalid = (error: S.SchemaError) =>
     issues: formatIssues(error.issue).issues.map((i) => {
       const path = (i.path ?? []).map(String);
       // Dynamic header and JSON keys can themselves contain supplied data.
-      const end = path.findIndex((k) => k === "headers" || k === "json");
+      const end = path.findIndex(
+        (k) =>
+          k === "headers" || k === "json" || k === "query" || k === "jsonExact",
+      );
       const fields = end < 0 ? path : path.slice(0, end + 1);
       if (isCode(i.message)) return fieldIssue(i.message, fields);
       switch (fields.at(-1) ?? "") {
@@ -102,6 +107,7 @@ const SdkRule = S.Struct({
   method: Method,
   path: Path,
   response: RouteResponse,
+  match: S.optionalKey(MatchOptions),
 }).check(
   S.makeFilter(({ method, response }) => {
     const first = responseIssue({ ...response, method });
@@ -116,12 +122,13 @@ export const decodeSdkRule = Effect.fnUntraced(function* (
   method: Method,
   path: unknown,
   response: unknown,
+  match?: unknown,
 ) {
   const input = yield* S.decodeUnknownEffect(SdkRule)(
-    { method, path, response },
+    { method, path, response, ...(match === undefined ? {} : { match }) },
     strict,
   ).pipe(Effect.mapError(invalid));
-  return exactRule(input.method, input.path, input.response);
+  return exactRule(input.method, input.path, input.response, input.match);
 });
 export const decodeStub = (input: unknown) =>
   S.decodeUnknownEffect(Stub)(input, strict).pipe(Effect.mapError(invalid));
@@ -162,17 +169,23 @@ export const inspections = {
     error: StubdError,
   },
   requests: {
-    payload: S.Struct({ ...Stop.fields, ...Filter.fields }),
+    payload: S.Struct({ ...Stop.fields, ...Filter.fields }).check(
+      validConditions,
+    ),
     success: History,
     error: StubdError,
   },
   verify: {
-    payload: S.Struct({ ...Stop.fields, ...Verify.fields }),
+    payload: S.Struct({ ...Stop.fields, ...Verify.fields }).check(
+      validConditions,
+    ),
     success: Verified,
     error: StubdError,
   },
   waitFor: {
-    payload: S.Struct({ ...Stop.fields, ...Wait.fields }),
+    payload: S.Struct({ ...Stop.fields, ...Wait.fields }).check(
+      validConditions,
+    ),
     success: Observed,
     error: StubdError,
   },

@@ -4,6 +4,7 @@ import { platform } from "#platform";
 
 import type {
   RequestFilter,
+  CaptureOptions,
   RecordedRequest,
   History,
   Verified,
@@ -21,16 +22,23 @@ import type {
   ListenerUrl,
   Rule,
 } from "#model";
-export type { Registration, BindError, RuleError, StubdError } from "#model";
+export type {
+  MatchOptions,
+  CaptureOptions,
+  Registration,
+  BindError,
+  RuleError,
+  StubdError,
+} from "#model";
 
 import { routes, type Routes } from "./Routes.js";
 export interface Server extends Routes<Effect.Effect<Registration, RuleError>> {
   readonly requests: (
     filter?: RequestFilter,
-  ) => Effect.Effect<readonly RecordedRequest[], RuleError>;
+  ) => Effect.Effect<readonly RecordedRequest[], RuleError | HistoryIncomplete>;
   readonly history: (
     filter?: RequestFilter,
-  ) => Effect.Effect<History, RuleError>;
+  ) => Effect.Effect<History, RuleError | HistoryIncomplete>;
   readonly verify: (
     filter: RequestFilter & { readonly times: number },
   ) => Effect.Effect<
@@ -40,7 +48,10 @@ export interface Server extends Routes<Effect.Effect<Registration, RuleError>> {
   readonly waitFor: (
     filter?: RequestFilter & { readonly timeoutMs?: number },
   ) => Effect.Effect<RecordedRequest, RuleError | WaitTimeout>;
-  readonly capture: (enabled: boolean) => Effect.Effect<Capturing, RuleError>;
+  readonly capture: (
+    enabled: boolean,
+    options?: CaptureOptions,
+  ) => Effect.Effect<Capturing, RuleError>;
   readonly clear: Effect.Effect<Cleared, ServerClosed>;
   readonly rules: Effect.Effect<Rules, ServerClosed>;
   readonly port: Port;
@@ -74,7 +85,8 @@ export const Stubd: {
           verify,
           waitFor: (filter?: RequestFilter & { readonly timeoutMs?: number }) =>
             Effect.map(waitFor(filter), (o) => o.request),
-          capture: (enabled: boolean) => capture({ enabled }),
+          capture: (enabled: boolean, options?: CaptureOptions) =>
+            capture({ ...options, enabled }),
           clear,
           rules,
           port,

@@ -7,6 +7,7 @@ import { checkCoverage, expand, select } from "./targets";
 
 const result = {
   _tag: "Registered",
+  ruleId: "r1",
   port: 12345,
   url: "http://127.0.0.1:12345/hello",
   action: "created",

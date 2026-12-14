@@ -1,5 +1,11 @@
-import { Data } from "effect";
-import { Matcher, Path, type Method } from "./Matcher.js";
+import { Data, type Schema } from "effect";
+import {
+  Matcher,
+  Path,
+  type Method,
+  MatchOptions,
+  normalize,
+} from "./Matcher.js";
 
 // A draft can be reused, but cannot be registered before it has a behavior.
 export class Draft extends Data.Class<{ readonly match: Matcher }> {
@@ -24,3 +30,22 @@ const del = exact("DELETE");
 export const head = exact("HEAD");
 export const options = exact("OPTIONS");
 export { del as delete };
+
+export const matching = (options: MatchOptions) => (draft: Draft) =>
+  Object.freeze(
+    new Draft({
+      match: Object.freeze({
+        ...draft.match,
+        options: normalize(
+          MatchOptions.make({ ...draft.match.options, ...options }),
+        ),
+      }),
+    }),
+  );
+export const query = (value: NonNullable<MatchOptions["query"]>) =>
+  matching({ query: value });
+export const headers = (value: NonNullable<MatchOptions["headers"]>) =>
+  matching({ headers: value });
+export const json = (value: Schema.Json) => matching({ json: value });
+export const jsonExact = (value: Schema.Json) => matching({ jsonExact: value });
+export const priority = (value: number) => matching({ priority: value });

@@ -20,9 +20,9 @@ export const Issue = S.Struct({
 const guidance: Record<IssueCode, readonly [string, string]> = {
   INVALID_FIELD: ["Invalid field.", "Check the input against stubd describe."],
   INVALID_STATUS: ["Invalid HTTP status.", "Use an integer from 200 to 599."],
-  INVALID_JSON: ["Invalid JSON response.", "Supply a valid JSON value."],
+  INVALID_JSON: ["Invalid JSON.", "Supply a valid JSON value."],
   INVALID_HEADER: [
-    "Invalid response header.",
+    "Invalid header.",
     "Use distinct HTTP names, single-line ASCII values and a nonempty Content-Type.",
   ],
   RESERVED_HEADER: [
@@ -178,10 +178,13 @@ export class HistoryIncomplete extends S.TaggedError<HistoryIncomplete>()(
   },
 ) {
   override get message() {
-    return `History has dropped ${this.dropped} requests.`;
+    return !this.dropped
+      ? "Required request data was not captured."
+      : `History has dropped ${this.dropped} requests.`;
   }
   get suggestion() {
-    return "Clear history before repeating the test.";
+    if (this.dropped) return "Clear history before repeating the test.";
+    return "Enable the required capture options and clear history before repeating the test, or verify by rule ID.";
   }
 }
 export class WaitTimeout extends S.TaggedError<WaitTimeout>()("WaitTimeout", {

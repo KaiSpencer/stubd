@@ -1,4 +1,4 @@
-import { History } from "../../packages/core/src/Model";
+import { History, type HistoryIncomplete } from "../../packages/core/src/Model";
 import { Schema, Context, Effect, Exit, Layer, Scope, Semaphore } from "effect";
 import { realpathSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,7 +34,7 @@ function entry(name: string) {
 
 type Verb = Lowercase<Method>;
 export interface Stub {
-  readonly history: () => Effect.Effect<History, RuleError>;
+  readonly history: () => Effect.Effect<History, RuleError | HistoryIncomplete>;
   readonly route: (
     verb: Verb,
     path: string,

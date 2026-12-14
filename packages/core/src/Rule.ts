@@ -1,3 +1,4 @@
+import { normalize } from "./Matcher.js";
 import { Function, type Pipeable, Schema as S } from "effect";
 import type { Draft } from "./Http.js";
 import type { HttpResponse } from "./Behavior.js";
@@ -13,6 +14,10 @@ export class Rule extends S.Class<Rule, Pipeable.Pipeable>("@stubd/Rule")(
   // @effect-diagnostics-next-line overriddenSchemaConstructor:off
   constructor(fields: Wire, options?: S.MakeOptions) {
     super(fields, options);
+    if (this.match.options)
+      Object.assign(this, {
+        match: { ...this.match, options: normalize(this.match.options) },
+      });
     Object.freeze(this.match);
     if (this.behavior._tag === "Sequence") Object.freeze(this.behavior.next);
     Object.freeze(this.behavior);

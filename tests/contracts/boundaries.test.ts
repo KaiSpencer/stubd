@@ -300,6 +300,40 @@ test("inspection discovery agrees with strict operation decoding", () => {
   }
 });
 
+test("discovered request conditions agree with strict registration decoding", () => {
+  const tool = tools.find((t) => t.name === "stub");
+  if (!tool) throw new Error("Missing stub");
+  const validate = new Ajv2020({ strictTypes: false }).compile(
+    tool.inputSchema,
+  );
+  const decode = Schema.decodeUnknownOption(operations.stub.payload);
+  for (const match of [
+    { json: null },
+    { jsonExact: false },
+    { json: null, jsonExact: false },
+    { query: { tag: ["blue", "red"] } },
+    { query: { tag: [] } },
+    { query: { tag: 42 } },
+    { headers: { "X-Test": "ok" } },
+    { headers: { "bad name": "no" } },
+    { headers: { x: "\n" } },
+    { priority: -1 },
+    { priority: 0.1 },
+    { unknown: true },
+  ]) {
+    const input = {
+      port: 0,
+      method: "POST",
+      path: "/orders/:id",
+      status: 201,
+      match,
+    };
+    expect(validate(input), JSON.stringify(input)).toBe(
+      decode(input, { onExcessProperty: "error" })._tag === "Some",
+    );
+  }
+});
+
 test("discovery validates expiry, delay and each sequence step", () => {
   const tool = tools.find((t) => t.name === "stub");
   if (!tool) throw new Error("Missing stub tool");

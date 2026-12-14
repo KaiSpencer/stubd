@@ -8,12 +8,12 @@ Returns `Promise<StubServer>`. The default opens an unused loopback port. Passin
 
 ## Server methods
 
-| Call                         | Returns                 | Behavior                            |
-| ---------------------------- | ----------------------- | ----------------------------------- |
-| `api.get(path, response)`    | `Promise<Registration>` | Create or update an exact GET rule  |
-| `api.use(rule)`              | `Promise<Registration>` | Register a completed rule           |
-| `api.close()`                | `Promise<void>`         | Release the listener and all routes |
-| `api[Symbol.asyncDispose]()` | `Promise<void>`         | Same cleanup as `close()`           |
+| Call                              | Returns                 | Behavior                            |
+| --------------------------------- | ----------------------- | ----------------------------------- |
+| `api.get(path, response, match?)` | `Promise<Registration>` | Create or update a GET rule         |
+| `api.use(rule)`                   | `Promise<Registration>` | Register a completed rule           |
+| `api.close()`                     | `Promise<void>`         | Release the listener and all routes |
+| `api[Symbol.asyncDispose]()`      | `Promise<void>`         | Same cleanup as `close()`           |
 
 Use `get`, `post`, `put`, `patch`, `delete`, `head` or `options` with the same arguments. Pass `{ text: "available" }` for text or a JavaScript value in `json`. Both accept an optional numeric `status` and a `headers` object with string values. For an [empty response](/concepts/rules#responses), pass a status without a body, such as `{ status: 204 }`.
 
@@ -37,11 +37,15 @@ assert.equal(reply.headers.get("location"), "/stock/42");
 assert.deepEqual(await reply.json(), { id: 42 });
 ```
 
-A registration has `_tag: "Registered"`, `port`, the full route `url` and an `action` of `created`, `updated` or `unchanged`. Use `route.url` directly with Fetch. Use `api.url` for clients that append their own paths.
+A registration has `_tag: "Registered"`, `port`, a listener-local `ruleId`, the route `url` and an `action` of `created`, `updated` or `unchanged`. For parameterized paths, build a concrete URL from `api.url`. Supply query values yourself. Use `api.url` for clients that append their own paths.
 
 Repeated closes share a promise. Once closing starts, new registrations reject with `ServerClosed`. See [error handling](/reference/errors).
 
+The optional third argument accepts `query` (strings or arrays of strings), `headers`, either `json` or `jsonExact`, and integer `priority`. See [combined conditions](/guides/matching#combine-conditions-in-a-test).
+
 ## Rule builders
+
+- Pipe a draft through `Http.query`, `Http.headers`, `Http.json` or `Http.jsonExact`, and `Http.priority`. Use `Http.matching(options)` to supply them together.
 
 - `Http.get(path)` returns a draft. Each supported method has a corresponding builder.
 - `Response.text(text)`, `Response.json(value)` and `Response.empty(status = 200)` create responses.
@@ -73,4 +77,30 @@ assert.deepEqual(await api.requests({ matched: false }), []);
 await api.clear();
 ```
 
-Use `api.requests(filter)` for the retained array or `api.history(filter)` for the array plus `dropped` and `capturing`. Filters are optional. Use `api.rules()` for active rule summaries. See [history limits and capture settings](/reference/cli#what-gets-recorded). Use `verify` for exact counts because array length only reflects retained requests.
+Use `api.requests(filter)` for the retained array or `api.history(filter)` for the array plus `dropped` and `capturing`. Filters are optional. Use `ruleId`, `explain`, `query`, `headers`, `json` or `jsonExact` alongside method, path and matched. See [capture options](/guides/matching#verify-a-field-you-didnt-match-on). Use `api.rules()` for active rule summaries. See [history limits and capture settings](/reference/cli#what-gets-recorded). Use `verify` for exact counts because array length only reflects retained requests.
+
+## Save a conditional rule
+
+```ts
+import assert from "node:assert/strict";
+import { Http, Rule, Response as Reply, stub } from "stubd";
+
+const draft = Http.post("/payments").pipe(
+  Http.query({ mode: "test" }),
+  Http.headers({ "X-Version": "2" }),
+  Http.json({ card: "declined" }),
+  Http.priority(5),
+  Rule.respond(Reply.empty(402)),
+);
+await using api = await stub();
+const saved = JSON.stringify(Rule.encode(draft));
+const route = await api.use(Rule.decode(JSON.parse(saved)));
+const response = await fetch(route.url + "?mode=test", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "X-Version": "2" },
+  body: '{"card":"declined"}',
+});
+assert.equal(response.status, 402);
+```
+
+Encoded rules include the supplied matcher values. Keep secrets out of saved fixtures.

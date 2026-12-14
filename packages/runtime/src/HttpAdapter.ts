@@ -2,7 +2,15 @@ import type { RecordedRequest } from "@stubd/core";
 import type { makeHistory } from "./History";
 import { Effect, Schema, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { Decision, type Resolve } from "@stubd/core/engine";
+import {
+  Decision,
+  type Resolve,
+  BodyUnavailable,
+  type Trace,
+  type Evidence,
+  isJsonType,
+  parseQuery,
+} from "@stubd/core/engine";
 
 // Only the standalone listener owns this miss policy.
 const respond = Decision.match({
@@ -14,31 +22,37 @@ const respond = Decision.match({
 });
 
 type Request = HttpServerRequest.HttpServerRequest;
-const visible = new Set([
+const visibleHeaders = new Set([
   "accept",
   "content-type",
   "content-length",
   "user-agent",
 ]);
-const headersOf = (request: Request) => {
+const headersOf = (request: Request, allow: readonly string[] = []) => {
+  const redacted: string[] = [];
   const pairs: [string, string][] = [];
   let size = 0;
   let headersTruncated = false;
   for (const [name, value] of Object.entries(request.headers)) {
-    const safe = visible.has(name) ? value : "[redacted]";
+    const show = visibleHeaders.has(name) || allow.includes(name);
+    const safe = show ? value : "[redacted]";
     size += name.length + safe.length;
     if (size > 4096 || pairs.length >= 64) {
       headersTruncated = true;
       break;
     }
+    if (!show) redacted.push(name);
     pairs.push([name, safe]);
   }
   return {
     headers: Object.freeze(Object.fromEntries(pairs)),
     headersTruncated,
+    redacted: Object.freeze(redacted),
   };
 };
-type Body = Pick<RecordedRequest, "capture" | "body">;
+type Body = Pick<RecordedRequest, "capture" | "body" | "validJson"> & {
+  timeout?: boolean;
+};
 const unavailable: Body = { capture: "unavailable" };
 // The parser owns these containers. Freeze them before exposing them to
 // callers and fall back to text for nesting too deep for RPC serialization.
@@ -55,6 +69,7 @@ const readBody = Effect.fnUntraced(function* (
   if (Number(request.headers["content-length"]) > limit)
     return { capture: "too-large" };
   let bytes = 0;
+  let timeout = false;
   const text = yield* request.stream.pipe(
     Stream.takeWhile((chunk) => (bytes += chunk.length) <= limit),
     Stream.decodeText(),
@@ -62,53 +77,111 @@ const readBody = Effect.fnUntraced(function* (
     Effect.catch(() => Effect.succeed(undefined)),
     Effect.timeoutOrElse({
       duration: 2000,
-      orElse: () => Effect.succeed(undefined),
+      orElse: () => {
+        timeout = true;
+        return Effect.succeed(undefined);
+      },
     }),
   );
   if (bytes > limit) return { capture: "too-large" };
-  if (text === undefined) return unavailable;
-  if (/[/+]json(?:;|$)/i.test(request.headers["content-type"] ?? "")) {
-    const body = yield* Schema.decodeUnknownEffect(
+  if (text === undefined) return { ...unavailable, timeout };
+  if (isJsonType(request.headers["content-type"])) {
+    return yield* Schema.decodeUnknownEffect(
       Schema.fromJsonString(Schema.Json),
     )(text).pipe(
-      Effect.map((value) => (freezeBody(value) ? value : text)),
-      Effect.catch(() => Effect.succeed(text)),
+      Effect.map((body): Body =>
+        freezeBody(body)
+          ? { capture: "captured", body, validJson: true }
+          : { capture: "captured", body: text, validJson: false },
+      ),
+      Effect.catch(() =>
+        Effect.succeed<Body>({
+          capture: "captured",
+          body: text,
+          validJson: false,
+        }),
+      ),
     );
-    return { capture: "captured", body };
   }
   return { capture: "captured", body: text };
 });
-
+const evidence = (body: Body): Evidence => ({
+  headers: {},
+  bodyKnown: body.capture === "captured",
+  ...(body.validJson && body.body !== undefined ? { json: body.body } : {}),
+});
 export const httpAdapter = Effect.fnUntraced(function* (
   resolve: Resolve,
   history?: Effect.Success<typeof makeHistory>,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const recording = history ? yield* history.begin : undefined;
-  return yield* resolve({ method: request.method, target: request.url }).pipe(
-    Effect.flatMap(
-      Effect.fnUntraced(function* (decision: Decision) {
-        const response = respond(decision);
-        if (recording) {
-          const body: Body = recording.enabled
-            ? yield* readBody(request)
-            : { capture: "off" };
-          yield* recording.append({
-            method: request.method,
-            path: request.url.split("?", 1)[0] ?? "",
-            matched: decision._tag === "Respond",
-            status: response.status,
-            ...headersOf(request),
-            ...body,
-          });
-        }
-        if (decision._tag === "Respond" && decision.response.delayMs)
-          yield* Effect.sleep(decision.response.delayMs);
-        return response;
-      }),
-    ),
+  const trace: Trace = { explanations: [] };
+  // Resolution, live waits and retained capture share one lazy stream read.
+  const read = yield* Effect.cached(readBody(request));
+  const inspect = Effect.flatMap(read, (body) =>
+    body.capture === "captured"
+      ? Effect.succeed(evidence(body))
+      : Effect.fail(
+          new BodyUnavailable({
+            reason:
+              body.capture === "too-large"
+                ? "too-large"
+                : body.timeout
+                  ? "timeout"
+                  : "unavailable",
+          }),
+        ),
+  );
+  const { method, headers, url: target } = request;
+  let delayMs = 0;
+  const response = yield* resolve(
+    { method, target, headers },
+    inspect,
+    trace,
+  ).pipe(
+    Effect.map((decision) => {
+      if (decision._tag === "Respond") delayMs = decision.response.delayMs ?? 0;
+      return respond(decision);
+    }),
+    Effect.catchTag("BodyUnavailable", (e) => {
+      if (trace.explanations.length === 5) trace.explanations.pop();
+      trace.explanations.push("Body " + e.reason);
+      return Effect.succeed(
+        HttpServerResponse.empty({
+          status:
+            e.reason === "too-large" ? 413 : e.reason === "timeout" ? 408 : 400,
+        }),
+      );
+    }),
     Effect.catchTag("EngineClosed", () =>
       Effect.succeed(HttpServerResponse.empty({ status: 503 })),
     ),
   );
+  if (recording) {
+    const query = Object.freeze(parseQuery(target));
+    const row = {
+      method,
+      path: target.split("?", 1)[0] ?? "",
+      matched: !!trace.ruleId,
+      status: response.status,
+      ...headersOf(request, recording.headers),
+      ...(trace.ruleId ? { ruleId: trace.ruleId } : {}),
+      explanations: Object.freeze(trace.explanations),
+      ...(recording.query && target.length <= 16384 ? { query } : {}),
+      capture: "off" as const,
+    };
+    const fields = { headers, query };
+    const body: Body =
+      recording.enabled || recording.requiresBody(row, fields)
+        ? yield* read
+        : { capture: "off" };
+    const { timeout: _, ...captured } = body;
+    yield* recording.append(recording.enabled ? { ...row, ...captured } : row, {
+      ...evidence(body),
+      ...fields,
+    });
+  }
+  if (delayMs) yield* Effect.sleep(delayMs);
+  return response;
 });

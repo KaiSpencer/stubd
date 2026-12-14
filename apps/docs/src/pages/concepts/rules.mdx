@@ -1,6 +1,6 @@
 # Rules and matching
 
-A rule pairs an HTTP method and an exact path with a response. Register the same method and path on the same port to change that response. Other methods keep their own rules.
+A rule pairs an HTTP method and a path with a response. Add conditions to return different responses on the same endpoint. Other methods keep their own rules.
 
 Suppose the only rule is `GET /stock` with status 200.
 
@@ -14,7 +14,36 @@ Suppose the only rule is `GET /stock` with status 200.
 
 Start the registered path with a single slash. Omit query strings, fragments and dot segments such as `/a/../b`. Percent-encode spaces and Unicode, for example `/red%20shoes`. Clients may normalize paths before sending them.
 
-The supported methods are GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS. Register HEAD explicitly. Request headers and bodies do not affect matching.
+The supported methods are GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS. Register HEAD explicitly. Headers, query parameters and bodies only affect matching when requested.
+
+## Request conditions
+
+A whole segment like `:id` matches one nonempty encoded segment. Names start with a letter or underscore and continue with letters, digits or underscores. `/users/:id` matches `/users/42` and `/users/a%2Fb`. It misses `/users/` and `/users/a/b`. A parameter is a placeholder for matching only. To send a literal leading colon, use `%3A` in both the rule and the request.
+
+Every supplied condition must pass. Omit conditions to provide a fallback.
+
+- **Query** compares decoded names and values, treating `+` as a space. Extra parameters and different ordering are fine. Use an array for repeated values. Each occurrence must be present. An empty string requires a present key.
+- **Headers** compare names case-insensitively and values exactly after trimming. Each name can appear once in a matcher.
+- **JSON** compares a recursive subset of object fields. Arrays must match exactly, including order and any nested objects. Types matter. A missing field differs from `null`.
+- **Exact JSON** also rejects extra object fields. Both modes ignore object key order. Choose one mode per rule.
+
+Send JSON with a JSON media type such as `application/json` or `application/problem+json`. Malformed JSON, nesting beyond 64 levels and other media types fail the condition, so another rule can win. If a decision needs a body, stubd reads up to 16 KiB within two seconds. An oversized body returns 413, a timeout returns 408 and another read failure returns 400. These failures stop evaluation. A rule can inspect a body with [history capture](/reference/cli#what-gets-recorded) off.
+
+## Which rule wins
+
+Among rules that match, use the first difference in this list.
+
+1. Higher integer priority wins. The default is zero.
+2. Fewer path parameters win. A literal `/users/me` beats `/users/:id` at the same priority.
+3. More conditions win. Count each query pair, header and JSON leaf once. An array or empty object counts as one. This puts a conditional rule ahead of a fallback on the same path.
+4. Exact JSON beats partial JSON at equal weight.
+5. The most recently created rule wins a remaining tie.
+
+For example, a rule requiring both `category=books` and `featured=true` beats one requiring only `category=books`. Use priority to override that order.
+
+The method, path pattern and normalized conditions identify a rule on a listener. Renaming a parameter, changing priority or replacing the response keeps its ID and original position among ties. Query order, header name casing and JSON object key order don't change identity. Different conditions create another rule. IDs last until the listener stops. Clearing history keeps rules and IDs.
+
+Try the [payment example](/guides/matching) to inspect a match and verify the winning rule.
 
 ## Responses
 

@@ -3,6 +3,7 @@ import * as Engine from "@stubd/core/engine";
 import {
   decodeSdkRule,
   type Method,
+  type MatchOptions,
   Rules,
   decodeRule,
   type Rule,
@@ -49,21 +50,25 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
     .serve(httpAdapter(engine.resolve, history))
     .pipe(Scope.provide(serving));
   const register = Effect.fnUntraced(function* (rule: Engine.RuleData) {
-    const action = yield* engine
-      .register(rule)
+    const { action, ruleId } = yield* engine
+      .save(rule)
       .pipe(Effect.mapError(() => new ServerClosed()));
     return Registration.make({
       port,
       url: ListenerUrl.make(`http://127.0.0.1:${port}${rule.match.path}`),
       action,
+      ruleId,
     });
   });
   const route = (method: Method) =>
     Effect.fn("Server.route")(function* (
       path: string,
       response: RouteResponse,
+      match?: MatchOptions,
     ) {
-      return yield* register(yield* decodeSdkRule(method, path, response));
+      return yield* register(
+        yield* decodeSdkRule(method, path, response, match),
+      );
     });
   const use = Effect.fn("Server.use")(function* (rule: Rule.Rule) {
     return yield* register(yield* decodeRule(rule));

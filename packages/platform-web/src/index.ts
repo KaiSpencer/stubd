@@ -15,6 +15,7 @@ export const webAdapter = (origin: string, resolve: Resolve) => {
     if (url.origin !== allowed || allowed === "null") return;
     const decision = yield* resolve({
       method: request.method,
+      headers: Object.fromEntries(request.headers),
       target: url.pathname + url.search,
     });
     if (decision._tag === "Respond" && decision.response.delayMs)

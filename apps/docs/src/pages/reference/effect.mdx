@@ -38,3 +38,29 @@ Use `Effect.catchTag` to handle a specific failure, such as `PortInUse`. Interru
 Use the [JavaScript filters and capture settings](/reference/javascript#inspect-requests) with `yield* api.capture(true)`, `yield* api.requests()`, `yield* api.history()`, `yield* api.verify({ times: 1 })` and `yield* api.waitFor({ path: "/stock" })`. Read rules with `yield* api.rules` and reset history with `yield* api.clear`.
 
 `verify` can also fail with `VerificationFailed` or `HistoryIncomplete`. A wait that expires fails with `WaitTimeout`. Closing the scope releases pending waits with `ServerClosed`.
+
+## Match a request
+
+Pass the same optional third argument as the [JavaScript SDK](/reference/javascript#server-methods). The registration includes a stable `ruleId`. Both `requests` and `history` can fail with `HistoryIncomplete` if a filter needs omitted data.
+
+```ts
+import assert from "node:assert/strict";
+import { Effect } from "effect";
+import { Stubd } from "stubd/effect";
+
+const check = Effect.gen(function* () {
+  const api = yield* Stubd.make();
+  const rule = yield* api.get(
+    "/products/:id",
+    { text: "available" },
+    { query: { warehouse: "east" } },
+  );
+  const text = yield* Effect.tryPromise(async () => {
+    const response = await fetch(api.url + "/products/42?warehouse=east");
+    return response.text();
+  });
+  assert.equal(text, "available");
+  yield* api.verify({ ruleId: rule.ruleId, times: 1 });
+});
+await Effect.runPromise(Effect.scoped(check));
+```
