@@ -20,3 +20,30 @@ export function toolSuccess(raw: unknown) {
   deepStrictEqual(JSON.parse(result.content[0].text), result.structuredContent);
   return result.structuredContent;
 }
+
+export const description = Schema.decodeUnknownSync(
+  Schema.Struct({
+    tools: Schema.Array(Schema.Struct({ name: Schema.String })),
+    cli: Schema.Struct({
+      get: Schema.Array(Schema.String),
+      post: Schema.Array(Schema.String),
+      stop: Schema.Array(Schema.String),
+    }),
+  }),
+);
+export const listedTools = Schema.decodeUnknownSync(
+  Schema.Struct({ tools: Schema.Array(Schema.Unknown) }),
+);
+export const failure = Schema.decodeUnknownSync(
+  Schema.Struct({
+    code: Schema.String,
+    message: Schema.String,
+    suggestion: Schema.String,
+  }),
+);
+export const toolFailure = Schema.decodeUnknownSync(
+  Schema.Struct({
+    isError: Schema.Literal(true),
+    content: Schema.Tuple([text]),
+  }),
+);

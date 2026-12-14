@@ -1,6 +1,6 @@
 import { Function, type Pipeable, Schema as S } from "effect";
 import type { Draft } from "./Http.js";
-import type { Description } from "./Response.js";
+import type { HttpResponse } from "./Behavior.js";
 import { Behavior, RuleData as Wire } from "./RuleData.js";
 
 // Schema.Class inherits pipe from Data.Class. Its encoded form contains
@@ -8,6 +8,9 @@ import { Behavior, RuleData as Wire } from "./RuleData.js";
 export class Rule extends S.Class<Rule, Pipeable.Pipeable>("@stubd/Rule")(
   Wire,
 ) {
+  // Preserve Schema's exact input and options (including its trusted decode
+  // payload). Freeze after validation for new, make and decode alike.
+  // @effect-diagnostics-next-line overriddenSchemaConstructor:off
   constructor(fields: Wire, options?: S.MakeOptions) {
     super(fields, options);
     Object.freeze(this.match);
@@ -17,11 +20,11 @@ export class Rule extends S.Class<Rule, Pipeable.Pipeable>("@stubd/Rule")(
 }
 
 export const respond: {
-  (response: Description): (draft: Draft) => Rule;
-  (draft: Draft, response: Description): Rule;
+  (response: HttpResponse): (draft: Draft) => Rule;
+  (draft: Draft, response: HttpResponse): Rule;
 } = Function.dual(
   2,
-  (draft: Draft, response: Description) =>
+  (draft: Draft, response: HttpResponse) =>
     new Rule({
       match: draft.match,
       behavior: Behavior.cases.Static.make({ response }),

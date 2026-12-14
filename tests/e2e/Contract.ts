@@ -101,7 +101,7 @@ export function e2e(
         const trace: string[] = [];
         return Effect.gen(function* () {
           const driver = yield* Driver;
-          yield* Effect.gen(() => options.test(fixture(driver, trace)));
+          yield* options.test(fixture(driver, trace));
           if (!trace.length)
             throw new Error(
               "Empty contract. Use yield* to execute each Effect.",

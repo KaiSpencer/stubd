@@ -40,7 +40,7 @@ testEffect(
       yield* Fiber.join(cancellation);
       expect(yield* s.empty).toBeTrue();
       expect((yield* s.register({ ...rule, port })).action).toBe("created");
-    }).pipe(Effect.provide(Session.layer), Effect.provide(delayed));
+    }).pipe(Effect.provide(Session.layer.pipe(Layer.provide(delayed))));
   }),
 );
 
@@ -65,7 +65,7 @@ testEffect(
       yield* Fiber.interrupt(start);
       expect(yield* s.empty).toBeTrue();
       yield* transport.listen(Port.make(port));
-    }).pipe(Effect.provide(Session.layer), Effect.provide(paused));
+    }).pipe(Effect.provide(Session.layer.pipe(Layer.provide(paused))));
   }),
 );
 
@@ -119,6 +119,6 @@ testEffect(
       expect((yield* Fiber.join(other)).action).toBe("updated");
       yield* Fiber.join(stop);
       expect((yield* Fiber.join(retry)).action).toBe("created");
-    }).pipe(Effect.provide(Session.layer), Effect.provide(delayed));
+    }).pipe(Effect.provide(Session.layer.pipe(Layer.provide(delayed))));
   }),
 );

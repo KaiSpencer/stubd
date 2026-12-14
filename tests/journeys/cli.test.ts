@@ -1,6 +1,9 @@
+import { description, disposal, registration, failure } from "../e2e/Protocol";
+import { Schema } from "effect";
+import { Diagnostic } from "../../packages/core/src";
 import { test, expect } from "bun:test";
 import { existsSync } from "node:fs";
-import { shell } from "./shell";
+import { shell, socketDir } from "./shell";
 import { closed } from "../contracts/http";
 
 test("CLI idempotent cleanup and idle daemon shutdown", async () => {
@@ -13,8 +16,7 @@ test("CLI idempotent cleanup and idle daemon shutdown", async () => {
   }
   await closed("http://127.0.0.1:" + port);
   expect((await cli.stop(port)).action).toBe("absent");
-  const path =
-    "/tmp/stubd-" + process.getuid!() + "/v2-" + cli.session + ".sock";
+  const path = socketDir + "/v2-" + cli.session + ".sock";
   for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
   expect(existsSync(path)).toBeFalse();
 }, 20000);
@@ -63,15 +65,16 @@ test("parallel first commands and independent listeners", async () => {
 test("agent discovery and machine-readable invocation errors", async () => {
   const { invoke } = shell();
   expect(
-    (await invoke(0, "describe")).tools.map((t: { name: string }) => t.name),
+    description(await invoke(0, "describe")).tools.map((t) => t.name),
   ).toEqual(["get", "stub", "stop"]);
-  const missing = await invoke(2, "get", ":0", "--format", "json");
+  const missing = failure(await invoke(2, "get", ":0", "--format", "json"));
   expect(missing.code).toBe("INVALID_COMMAND");
   expect(missing.message).toContain("--text");
   expect(
-    (await invoke(2, "get", ":70000", "--text", "x", "--format=json")).code,
+    failure(await invoke(2, "get", ":70000", "--text", "x", "--format=json"))
+      .code,
   ).toBe("INVALID_TARGET");
-  expect((await invoke(2, "stop", ":0", "--format=json")).code).toBe(
+  expect(failure(await invoke(2, "stop", ":0", "--format=json")).code).toBe(
     "INVALID_TARGET",
   );
 });
@@ -79,8 +82,7 @@ test("agent discovery and machine-readable invocation errors", async () => {
 test("a stale socket from a killed daemon is recoverable", async () => {
   const cli = shell();
   const p = cli.spawn("_daemon", cli.session);
-  const path =
-    "/tmp/stubd-" + process.getuid!() + "/v2-" + cli.session + ".sock";
+  const path = socketDir + "/v2-" + cli.session + ".sock";
   try {
     for (let i = 0; i < 120 && !existsSync(path); i++) await Bun.sleep(20);
     expect(existsSync(path)).toBeTrue();
@@ -98,8 +100,8 @@ test("a stale socket from a killed daemon is recoverable", async () => {
 
 test("an agent can use only describe examples to allocate, probe and clean up", async () => {
   const { invoke, stop } = shell();
-  const { cli } = await invoke(0, "describe");
-  const post = await invoke(0, ...cli.post);
+  const { cli } = description(await invoke(0, "describe"));
+  const post = registration(await invoke(0, ...cli.post));
   try {
     const reply = await fetch(post.url, { method: "POST", body: "incoming" });
     expect(reply.status).toBe(201);
@@ -107,13 +109,13 @@ test("an agent can use only describe examples to allocate, probe and clean up", 
   } finally {
     await stop(post.port);
   }
-  const result = await invoke(0, ...cli.get);
+  const result = registration(await invoke(0, ...cli.get));
   try {
     expect(await (await fetch(result.url)).text()).toBe("hello");
     const cleanup = cli.stop.map((token: string) =>
       token.replace("<port>", String(result.port)),
     );
-    expect((await invoke(0, ...cleanup)).action).toBe("stopped");
+    expect(disposal(await invoke(0, ...cleanup)).action).toBe("stopped");
     await closed(result.url);
   } finally {
     await stop(result.port);
@@ -122,20 +124,24 @@ test("an agent can use only describe examples to allocate, probe and clean up", 
 
 test("JSON failures preserve issue paths, reject ambiguous URLs and omit payloads", async () => {
   const cli = shell();
-  const result = await cli.invoke(
-    2,
-    "get",
-    ":0//hello",
-    "--text",
-    "sensitive payload",
-    "--format",
-    "json",
+  const result = Schema.decodeUnknownSync(Diagnostic)(
+    await cli.invoke(
+      2,
+      "get",
+      ":0//hello",
+      "--text",
+      "sensitive payload",
+      "--format",
+      "json",
+    ),
   );
-  expect(result.issues[0].path).toEqual(["path"]);
+  if (result._tag !== "InvalidTarget")
+    throw new Error("Expected InvalidTarget");
+  expect(result.issues[0]?.path).toEqual(["path"]);
   expect(JSON.stringify(result)).not.toContain("sensitive payload");
   const invalid = shell({ STUBD_REQUEST_MS: "-1" });
   expect(
-    (await invalid.invoke(2, "stop", ":2222", "--format", "json")).code,
+    failure(await invalid.invoke(2, "stop", ":2222", "--format", "json")).code,
   ).toBe("INVALID_CONFIGURATION");
 });
 
@@ -158,7 +164,9 @@ test("response flag errors omit payloads and never register a route", async () =
       "json",
     );
     expect(JSON.stringify(result)).not.toContain("private");
-    expect(["INVALID_COMMAND", "INVALID_TARGET"]).toContain(result.code);
+    expect(["INVALID_COMMAND", "INVALID_TARGET"]).toContain(
+      failure(result).code,
+    );
   }
 });
 
@@ -185,8 +193,11 @@ test("CLI presents redacted response issues in both output formats", async () =>
       "--format",
       "json",
     );
-    expect(result.issues[0].code).toBe(code);
-    expect(result.issues[0].suggestion).toBeTruthy();
+    const error = Schema.decodeUnknownSync(Diagnostic)(result);
+    if (error._tag !== "InvalidTarget")
+      throw new Error("Expected InvalidTarget");
+    expect(error.issues[0]?.code).toBe(code);
+    expect(error.issues[0]?.suggestion).toBeTruthy();
     expect(JSON.stringify(result)).not.toContain("private");
   }
   const text = await cli.run(

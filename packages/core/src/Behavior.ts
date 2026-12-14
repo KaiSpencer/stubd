@@ -97,10 +97,13 @@ function snapshot(value: S.Json): S.Json {
 
 // The schema is shared by authoring, RPC, behaviors and decisions. The
 // serialized payload is private, so rule inspection retains the body type.
-export class Static extends S.Class<Static, Pipeable.Pipeable>("@stubd/Static")(
-  fields,
-) {
+export class HttpResponse extends S.Class<HttpResponse, Pipeable.Pipeable>(
+  "@stubd/HttpResponse",
+)(fields) {
   readonly #content: string | null;
+  // Like Rule, preserve Schema's input and options. All construction paths
+  // must snapshot and normalize the validated fields, including RPC decode.
+  // @effect-diagnostics-next-line overriddenSchemaConstructor:off
   constructor(input: typeof fields.Type, options?: S.MakeOptions) {
     super(input, options);
     const body = Object.freeze(
@@ -130,5 +133,5 @@ export class Static extends S.Class<Static, Pipeable.Pipeable>("@stubd/Static")(
     return this.#content;
   }
 }
-export const Behavior = S.TaggedUnion({ Static: { response: Static } });
+export const Behavior = S.TaggedUnion({ Static: { response: HttpResponse } });
 export type Behavior = typeof Behavior.Type;

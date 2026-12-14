@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import { webAdapter as intercept } from "../../packages/platform-web/src";
 import { expect, test } from "bun:test";
 import { Effect, Equal, Layer, Schema } from "effect";
@@ -56,9 +57,10 @@ testEffect(
       expect(result?.status).toBe(200);
       const again = yield* handle(request);
       expect(again).not.toBe(result);
-      expect(yield* Effect.promise(() => again!.text())).toBe(text);
+      if (!again || !result) throw new Error("Expected two matched responses");
+      expect(yield* Effect.promise(() => again.text())).toBe(text);
       expect(result?.bodyUsed).toBeFalse();
-      expect(yield* Effect.promise(() => result!.text())).toBe(text);
+      expect(yield* Effect.promise(() => result.text())).toBe(text);
       expect(
         yield* Effect.promise(() => fetch(local + path).then((r) => r.text())),
       ).toBe(text);
@@ -206,7 +208,16 @@ test("reusing a draft produces independent, immutable rules and plain JSON", () 
   });
   expect(Object.getPrototypeOf(wire)).toBe(Object.prototype);
   expect(wire).not.toHaveProperty("pipe");
-  expect(Rule.decode(wire).pipe(Rule.encode)).toEqual(wire);
+  for (const restored of [
+    new Rule.Rule(ok),
+    Rule.Rule.make(ok),
+    Rule.decode(wire),
+    Schema.decodeUnknownSync(Rule.Rule)(wire),
+  ]) {
+    expect(restored.pipe(Rule.encode)).toEqual(wire);
+    for (const value of [restored, restored.match, restored.behavior])
+      expect(Object.isFrozen(value)).toBeTrue();
+  }
   expect(() =>
     Rule.decode({ ...wire, behavior: { ...wire.behavior, callback: true } }),
   ).toThrow();
@@ -221,14 +232,14 @@ test("use and get share registration identity and invalid input cannot replace a
   expect(registration.action).toBe("created");
   expect((await api.get("/health", { text: "ok" })).action).toBe("unchanged");
   // @ts-expect-error JavaScript callers may submit incomplete rules.
-  await expect(api.use(Http.get("/health"))).rejects.toMatchObject({
+  await rejects(api.use(Http.get("/health")), {
     _tag: "InvalidTarget",
   });
   expect(await (await fetch(registration.url)).text()).toBe("ok");
   expect((await api.use(get("/health", "changed"))).action).toBe("updated");
   expect(await (await fetch(registration.url)).text()).toBe("changed");
   await api.close();
-  await expect(api.use(rule)).rejects.toMatchObject({ _tag: "ServerClosed" });
+  await rejects(api.use(rule), { _tag: "ServerClosed" });
 });
 
 // Compare many short histories to a plain map without multiplying process tests.
@@ -291,8 +302,8 @@ testEffect(
     data.ids.push(3);
     expect(base.status).toBe(200);
     expect(Object.isFrozen(rule.behavior.response.headers)).toBeTrue();
-    const saved = JSON.parse(JSON.stringify(Rule.encode(rule)));
-    const restored = Rule.decode(saved);
+    const saved = Rule.encode(rule);
+    const restored = Rule.decode(JSON.parse(JSON.stringify(saved)));
     expect(yield* engine.register(restored)).toBe("created");
     expect(yield* engine.register(rule)).toBe("unchanged");
     const request = new Request(origin + "/items", {
@@ -301,10 +312,11 @@ testEffect(
     });
     const result = yield* handle(request);
     expect(request.bodyUsed).toBeFalse();
-    expect(result?.status).toBe(201);
+    if (!result) throw new Error("Expected a matched response");
+    expect(result.status).toBe(201);
     expect(result?.headers.get("x-result")).toBe("last");
     expect(result?.headers.get("content-type")).toBe("application/json");
-    expect(yield* Effect.promise(() => result!.json())).toEqual({
+    expect(yield* Effect.promise(() => result.json())).toEqual({
       ids: [1, 2],
     });
     for (const status of [204, 205, 304]) {
@@ -369,16 +381,38 @@ test("invalid registrations cannot mutate a live response", async () => {
     { text: "bad", headers: { x: "one\r\ntwo" } },
   ]) {
     // @ts-expect-error include conflicting and missing body options from untyped callers
-    await expect(api.post("/", response)).rejects.toMatchObject({
+    await rejects(api.post("/", response), {
       _tag: "InvalidTarget",
     });
   }
-  await expect(api.head("/", { text: "no" })).rejects.toMatchObject({
+  await rejects(api.head("/", { text: "no" }), {
     _tag: "InvalidTarget",
   });
   const result = await fetch(url, { method: "POST" });
   expect(result.headers.get("x-mode")).toBe("b");
   expect(await result.json()).toBeFalse();
+});
+
+test("HttpResponse normalizes and freezes every construction path while retaining the Static wire tag", () => {
+  const input = {
+    status: 201,
+    body: { _tag: "Json", value: { items: [1] } },
+    headers: { "X-Id": "  one " },
+  } as const;
+  expect(Reply.Description).toBe(Engine.HttpResponse);
+  for (const response of [
+    new Engine.HttpResponse(input),
+    Engine.HttpResponse.make(input),
+    Schema.decodeUnknownSync(Engine.HttpResponse)(input),
+  ]) {
+    expect(response.content).toBe('{"items":[1]}');
+    expect(response.headers["x-id"]).toBe("one");
+    for (const part of [response, response.headers, response.body])
+      expect(Object.isFrozen(part)).toBeTrue();
+    const wire = Rule.encode(Rule.respond(Http.post("/items"), response));
+    expect(wire.behavior._tag).toBe("Static");
+    expect(Rule.decode(wire).behavior.response).toEqual(response);
+  }
 });
 
 test("behavior and decision decoders retain the complete response constraints", () => {
@@ -387,7 +421,9 @@ test("behavior and decision decoders retain the complete response constraints", 
     headers: {},
     body: { _tag: "Text", text: "invalid" },
   };
-  expect(() => Schema.decodeUnknownSync(Engine.Static)(response)).toThrow();
+  expect(() =>
+    Schema.decodeUnknownSync(Engine.HttpResponse)(response),
+  ).toThrow();
   expect(() =>
     Schema.decodeUnknownSync(Engine.Behavior)({ _tag: "Static", response }),
   ).toThrow();
@@ -472,14 +508,15 @@ testEffect(
       yield* engine.register(Rule.respond(Http.post("/"), response));
       const request = new Request(origin, { method: "POST", body: "incoming" });
       const intercepted = yield* handle(request);
+      if (!intercepted) throw new Error("Expected a matched Fetch response");
       expect(request.bodyUsed).toBeFalse();
       const actual = yield* Effect.promise(() => fetch(request));
-      expect(actual.status).toBe(intercepted!.status);
+      expect(actual.status).toBe(intercepted.status);
       expect(actual.headers.get("content-type")).toBe(
-        intercepted!.headers.get("content-type"),
+        intercepted.headers.get("content-type"),
       );
       expect(yield* Effect.promise(() => actual.text())).toBe(
-        yield* Effect.promise(() => intercepted!.text()),
+        yield* Effect.promise(() => intercepted.text()),
       );
     }
   }),

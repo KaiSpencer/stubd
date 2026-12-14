@@ -31,7 +31,8 @@ export const available = (path: SocketPath) =>
 // The daemon outlives this CLI process. Compiled Bun binaries embed their entry.
 const launch = (session: SessionName) =>
   Effect.callback<void, SessionUnavailable>((resume) => {
-    const entry = process.argv[1]!;
+    const entry = process.argv[1];
+    if (!entry) return resume(unavailable());
     const args = entry.startsWith("/$bunfs/") ? [] : [entry];
     const child = spawn(process.execPath, [...args, "_daemon", session], {
       cwd: "/",

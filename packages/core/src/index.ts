@@ -67,7 +67,7 @@ export const invalid = (error: S.SchemaError) =>
       const end = path.findIndex((k) => k === "headers" || k === "json");
       const fields = end < 0 ? path : path.slice(0, end + 1);
       if (isCode(i.message)) return fieldIssue(i.message, fields);
-      switch (fields.at(-1)) {
+      switch (fields.at(-1) ?? "") {
         case "status":
           return fieldIssue("INVALID_STATUS", fields);
         case "headers":

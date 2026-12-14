@@ -1,3 +1,59 @@
 [test]
 root = "./tests"
 pathIgnorePatterns = ["**/repos/**", "**/dist/**"]
+
+[lint]
+ignorePatterns = ["repos/**", "dist/**"]
+
+[lint.rules]
+"typescript/no-floating-promises" = "error"
+"typescript/no-misused-promises" = "error"
+"typescript/await-thenable" = "error"
+"typescript/switch-exhaustiveness-check" = "error"
+"typescript/no-unnecessary-type-assertion" = "error"
+"typescript/no-explicit-any" = "error"
+"typescript/no-non-null-assertion" = "error"
+
+[[lint.overrides]]
+files = ["packages/core/src/**/*.ts", "packages/runtime/src/**/*.ts"]
+[lint.overrides.rules]
+"no-restricted-globals" = ["error", { globals = ["Promise", "setTimeout", "setInterval", "setImmediate", "process", "Bun"], checkGlobalObject = true }]
+"typescript/no-restricted-types" = ["error", { types = { Promise = "Return Effect instead." } }]
+
+[[lint.overrides]]
+files = ["apps/cli/src/**/*.ts"]
+excludeFiles = ["apps/cli/src/main.ts"]
+[lint.overrides.rules]
+"no-restricted-globals" = ["error", { globals = ["process", "setTimeout", "setInterval", "setImmediate"], checkGlobalObject = true }]
+
+# Keep Effect execution at the process and Promise SDK boundaries.
+[[lint.overrides]]
+files = ["apps/cli/src/**/*.ts", "packages/*/src/**/*.ts"]
+excludeFiles = ["apps/cli/src/main.ts", "packages/stubd/src/index.ts"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = "ImportSpecifier[imported.name='Effect']:not([local.name='Effect']), ImportDeclaration[source.value='effect/Effect']", message = "Import { Effect } from effect so execution boundaries remain visible." },
+  { selector = "MemberExpression[object.name='Effect'][property.name=/^run[A-Z]/]", message = "Run Effect only at the process or Promise SDK boundary." },
+  { selector = "MemberExpression[object.name=/^[A-Z]/][property.name=/^unsafe[A-Z]|Unsafe$/]", message = "Use a checked Effect API." },
+  { selector = "Property[key.name='disableChecks'][value.value=true]", message = "Keep Schema validation enabled." },
+  { selector = "CallExpression[callee.object.name='Effect'][callee.property.name='fn']:not([arguments.0.type='Literal'])", message = "Name Effect.fn operations or use Effect.fnUntraced on hot paths." },
+  { selector = "MemberExpression[object.name='Date'][property.name='now']", message = "Use Clock.currentTimeMillis." },
+  { selector = ":function[async=true], AwaitExpression", message = "Use Effect.gen or Effect.fn and yield*." },
+]
+
+[[lint.overrides]]
+files = ["apps/cli/src/**/*.ts", "packages/*/src/**/*.ts"]
+excludeFiles = ["packages/core/src/Rule.ts"]
+[lint.overrides.rules]
+"no-restricted-properties" = [
+  "error",
+  { property = "decodeUnknownSync", message = "Use decodeUnknownEffect outside the synchronous Rule codec." },
+  { property = "decodeSync", message = "Decode unknown input with decodeUnknownEffect." },
+]
+
+# Include type-only imports, which disappear from the browser bundle.
+[[lint.overrides]]
+files = ["packages/core/src/{Engine,RuleData,Rule,Matcher,Behavior,Decision,Http,Response,ResponseInput}.ts"]
+[lint.overrides.rules]
+"no-restricted-imports" = ["error", { patterns = [{ regex = '^(?!effect$|\./(RuleData|Matcher|Behavior|Decision|Http|ResponseInput)\.js$)', message = "Keep the engine independent of RPC, sessions and transports." }] }]

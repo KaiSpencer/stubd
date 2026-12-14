@@ -1,7 +1,7 @@
 import { Function, Schema as S } from "effect";
-import { Body, Static as Description, HeaderName } from "./Behavior.js";
+import { Body, HttpResponse, HeaderName } from "./Behavior.js";
 import { ResponseBody, validResponse } from "./ResponseInput.js";
-export { Description };
+export { HttpResponse as Description };
 const input = ResponseBody.check(validResponse);
 export const from = (options: ResponseBody) => {
   const { text, json, status = 200, headers = {} } = input.make(options);
@@ -11,25 +11,25 @@ export const from = (options: ResponseBody) => {
       : text !== undefined
         ? Body.cases.Text.make({ text })
         : Body.cases.Empty.make({});
-  return new Description({ status, headers, body });
+  return new HttpResponse({ status, headers, body });
 };
 export const text = (text: string) => from({ text });
 export const json = (json: S.Json) => from({ json });
 export const empty = (status = 200) => from({ status });
 export const status: {
-  (status: number): (self: Description) => Description;
-  (self: Description, status: number): Description;
+  (status: number): (self: HttpResponse) => HttpResponse;
+  (self: HttpResponse, status: number): HttpResponse;
 } = Function.dual(
   2,
-  (self: Description, status: number) => new Description({ ...self, status }),
+  (self: HttpResponse, status: number) => new HttpResponse({ ...self, status }),
 );
 export const header: {
-  (name: string, value: string): (self: Description) => Description;
-  (self: Description, name: string, value: string): Description;
+  (name: string, value: string): (self: HttpResponse) => HttpResponse;
+  (self: HttpResponse, name: string, value: string): HttpResponse;
 } = Function.dual(
   3,
-  (self: Description, name: string, value: string) =>
-    new Description({
+  (self: HttpResponse, name: string, value: string) =>
+    new HttpResponse({
       ...self,
       headers: {
         ...self.headers,

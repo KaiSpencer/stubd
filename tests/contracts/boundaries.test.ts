@@ -1,4 +1,5 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { rejects } from "node:assert/strict";
 import { expect, test } from "bun:test";
 import { Cause, ConfigProvider, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -76,9 +77,9 @@ test("typed errors round-trip over the wire with redacted, structured issues", (
       }),
     ),
   );
-  expect(bad.issues.map((i) => i.path.join("."))).toEqual(
-    expect.arrayContaining(["port", "path", "text", "extra"]),
-  );
+  const paths = bad.issues.map((i) => i.path.join("."));
+  for (const field of ["port", "path", "text", "extra"])
+    expect(paths).toContain(field);
   for (const failure of [
     bad,
     new RequestTimeout(),
@@ -97,7 +98,8 @@ test("typed errors round-trip over the wire with redacted, structured issues", (
   }
 });
 test("discovery advertises the exact path constraint enforced at runtime", () => {
-  const get = tools.find((tool) => tool.name === "get")!;
+  const get = tools.find((tool) => tool.name === "get");
+  if (!get) throw new Error("Missing get tool");
   const schema = Schema.decodeUnknownSync(
     Schema.Struct({
       properties: Schema.Struct({
@@ -125,10 +127,10 @@ test("discovery advertises the exact path constraint enforced at runtime", () =>
 test("JavaScript callers receive typed failures before accessing response fields", async () => {
   await using api = await stub();
   // @ts-expect-error exercise a real untyped caller
-  await expect(api.get("/", null)).rejects.toMatchObject({
+  await rejects(api.get("/", null), {
     _tag: "InvalidTarget",
   });
-  await expect(api.get("//hello", { text: "bad" })).rejects.toMatchObject({
+  await rejects(api.get("//hello", { text: "bad" }), {
     _tag: "InvalidTarget",
   });
   expect((await api.get("/hello", { text: "ok" })).action).toBe("created");
@@ -182,7 +184,8 @@ testEffect(
 );
 
 test("MCP discovery and decoding agree on methods, status, body and headers", () => {
-  const tool = tools.find((t) => t.name === "stub")!;
+  const tool = tools.find((t) => t.name === "stub");
+  if (!tool) throw new Error("Missing stub tool");
   const validate = new Ajv2020({ strictTypes: false }).compile(
     tool.inputSchema,
   );

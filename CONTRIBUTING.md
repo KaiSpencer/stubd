@@ -20,6 +20,27 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
 - `bun run bench` measures a local SDK first response, 1,000 verified requests
   at concurrency ten, cleanup and process RSS. No performance threshold is set.
 
+## Lint and editor checks
+
+Run `bun run verify --stage=quality` for formatting, type-aware Bun lint,
+Effect diagnostics and per-package type checks. `bun run check:effect` runs
+the Effect compiler alone. Keep `@effect/tsgo` compatible with the pinned
+TypeScript version. The root project checks the example against the workspace
+SDK. Artifact verification checks it again against the installed tarball.
+
+Use `node_modules/.bin/effect-tsgo tsc --lsp --stdio` as the TypeScript
+language server. For VS Code, run `bun run setup:editor`, select the workspace
+TypeScript version and restart the language server. Repeat after reinstalling
+TypeScript. This patches the local compiler in node_modules. CI uses the
+wrapper directly and needs no patch.
+
+Bun's source rules in `bunfig.toml` check execution boundaries, clocks,
+Schema validation and named operations. Keep the engine import list aligned
+with the browser bundle test. Prefer `Layer.provide` for layer dependencies
+and `Layer.provideMerge` when the caller also needs the underlying services.
+Unstable API notices are disabled because the pinned CLI and platform APIs
+use them. Other Effect warnings remain visible. Effect errors fail verification.
+
 ## Continuous integration
 
 The required GitHub Actions check is `CI`. Keep PRs up to date with main.
@@ -143,7 +164,7 @@ server. It has no public package stability commitment.
   normalized RuleData. Session finds or creates a listener. Both SDKs and
   the CLI build the same exact rule. Only method and encoded path determine
   replacement identity. Static behavior stores the status, normalized headers
-  and a tagged empty, text or JSON body. The same Static schema normalizes decoded
+  and a tagged empty, text or JSON body. The same HttpResponse schema normalizes decoded
   rules and SDK inputs, freezes a private snapshot and prepares the body once.
   A future interceptor should select an engine
   by the allowed origin before matching, including scheme and effective port.
