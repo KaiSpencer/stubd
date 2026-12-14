@@ -6,6 +6,7 @@ export default defineConfig({
     "Mock APIs in one command. Create local HTTP endpoints and change responses from your terminal, in your tests or through a coding agent with MCP.",
   accentColor: "light-dark(#4545cf, #a8b4ff)",
   iconUrl: "/loop.svg",
+  head: { script: [{ src: "/_vercel/insights/script.js", async: true }] },
   socials: [{ icon: "github", link: "https://github.com/KaiSpencer/stubd" }],
   sidebar: [
     {
