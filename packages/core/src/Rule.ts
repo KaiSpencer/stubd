@@ -7,6 +7,9 @@ import { RuleData as Wire, type Behavior } from "./RuleData.js";
 export class Rule extends S.Class<Rule, Pipeable.Pipeable>("@stubd/Rule")(
   Wire,
 ) {
+  // Preserve Schema's exact input and options (including its trusted decode
+  // payload). Freeze after validation for new, make and decode alike.
+  // @effect-diagnostics-next-line overriddenSchemaConstructor:off
   constructor(fields: Wire, options?: S.MakeOptions) {
     super(fields, options);
     Object.freeze(this.match);

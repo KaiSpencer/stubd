@@ -49,9 +49,10 @@ if (stage === "all" || stage === "quality") {
     "package.json",
     "tsconfig.json",
     "tsconfig.base.json",
+    ".vscode/settings.json",
   ]);
-  run([bun, "lint", "--max-warnings=0", ...files]);
-  run([bun, "check"]);
+  run([bun, "lint", "--type-aware", "--max-warnings=0", ...files]);
+  run([bun, "run", "check:effect"]);
   run([bun, "run", "docs:build"]);
   for (const project of new Bun.Glob(
     "{apps,packages}/*/tsconfig.json",
@@ -116,7 +117,8 @@ try {
     const source = await Bun.file(page).text();
     for (const [, snippet] of source.matchAll(/^```ts\n([\s\S]*?)^```$/gm)) {
       const file = `example-${examples.length}.mts`;
-      await Bun.write(resolve(cwd, file), snippet!);
+      assert(snippet, `Empty TypeScript example in ${page}`);
+      await Bun.write(resolve(cwd, file), snippet);
       examples.push(file);
     }
   }

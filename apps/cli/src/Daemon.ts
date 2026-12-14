@@ -1,4 +1,4 @@
-import { Effect, Ref } from "effect";
+import { Effect, Layer, Ref } from "effect";
 import { host } from "@stubd/runtime/rpc";
 import { Session } from "@stubd/runtime";
 import { ipcServer, platform } from "#platform";
@@ -29,6 +29,5 @@ export const daemon = Effect.fn("Daemon.run")(
     );
   },
   Effect.scoped,
-  Effect.provide(Session.layer),
-  Effect.provide(platform),
+  Effect.provide(Session.layer.pipe(Layer.provideMerge(platform))),
 );

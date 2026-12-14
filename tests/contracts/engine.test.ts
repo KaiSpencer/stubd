@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import { webAdapter as intercept } from "../../packages/platform-web/src";
 import { expect, test } from "bun:test";
 import { Effect, Equal, Layer, Schema } from "effect";
@@ -51,9 +52,10 @@ testEffect(
       expect(result?.status).toBe(200);
       const again = yield* handle(request);
       expect(again).not.toBe(result);
-      expect(yield* Effect.promise(() => again!.text())).toBe(text);
+      if (!again || !result) throw new Error("Expected two matched responses");
+      expect(yield* Effect.promise(() => again.text())).toBe(text);
       expect(result?.bodyUsed).toBeFalse();
-      expect(yield* Effect.promise(() => result!.text())).toBe(text);
+      expect(yield* Effect.promise(() => result.text())).toBe(text);
       expect(
         yield* Effect.promise(() => fetch(local + path).then((r) => r.text())),
       ).toBe(text);
@@ -200,7 +202,16 @@ test("reusing a draft produces independent, immutable rules and plain JSON", () 
   });
   expect(Object.getPrototypeOf(wire)).toBe(Object.prototype);
   expect(wire).not.toHaveProperty("pipe");
-  expect(Rule.decode(wire).pipe(Rule.encode)).toEqual(wire);
+  for (const restored of [
+    new Rule.Rule(ok),
+    Rule.Rule.make(ok),
+    Rule.decode(wire),
+    Schema.decodeUnknownSync(Rule.Rule)(wire),
+  ]) {
+    expect(restored.pipe(Rule.encode)).toEqual(wire);
+    for (const value of [restored, restored.match, restored.behavior])
+      expect(Object.isFrozen(value)).toBeTrue();
+  }
   expect(() =>
     Rule.decode({ ...wire, behavior: { ...wire.behavior, callback: true } }),
   ).toThrow();
@@ -215,14 +226,14 @@ test("use and get share registration identity and invalid input cannot replace a
   expect(registration.action).toBe("created");
   expect((await api.get("/health", { text: "ok" })).action).toBe("unchanged");
   // @ts-expect-error JavaScript callers may submit incomplete rules.
-  await expect(api.use(Http.get("/health"))).rejects.toMatchObject({
+  await rejects(api.use(Http.get("/health")), {
     _tag: "InvalidTarget",
   });
   expect(await (await fetch(registration.url)).text()).toBe("ok");
   expect((await api.use(get("/health", "changed"))).action).toBe("updated");
   expect(await (await fetch(registration.url)).text()).toBe("changed");
   await api.close();
-  await expect(api.use(rule)).rejects.toMatchObject({ _tag: "ServerClosed" });
+  await rejects(api.use(rule), { _tag: "ServerClosed" });
 });
 
 // Compare many short histories to a plain map without multiplying process tests.

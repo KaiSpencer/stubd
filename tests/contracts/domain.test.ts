@@ -1,5 +1,6 @@
+import { rejects } from "node:assert/strict";
 import { expect, test } from "bun:test";
-import { Deferred, Fiber, Effect, Schema } from "effect";
+import { Deferred, Fiber, Effect, Layer, Schema } from "effect";
 import fc from "fast-check";
 import { Get, Path, target, decodeGet } from "../../packages/core/src";
 import { Session } from "../../packages/runtime/src";
@@ -76,7 +77,7 @@ test("constructing stop does nothing until executed, two concurrent registration
             yield* Effect.promise(() => fetch(r.url).then((res) => res.text())),
           ).toBe(new URL(r.url).pathname);
       }),
-    ).pipe(Effect.provide(Session.layer), Effect.provide(platform)),
+    ).pipe(Effect.provide(Session.layer.pipe(Layer.provide(platform)))),
   );
 });
 test("Promise SDK, explicit disposal and closed handle", async () => {
@@ -88,7 +89,7 @@ test("Promise SDK, explicit disposal and closed handle", async () => {
   }
   await server.close();
   await closed(server.url);
-  await expect(server.get("/x", { text: "x" })).rejects.toMatchObject({
+  await rejects(server.get("/x", { text: "x" }), {
     code: "SERVER_CLOSED",
   });
 });
@@ -115,7 +116,7 @@ test("interrupting the owner releases its HTTP listener", async () => {
           Effect.gen(function* () {
             const server = yield* Stubd.make();
             yield* Deferred.succeed(ready, server.url);
-            yield* Effect.never;
+            return yield* Effect.never;
           }),
         ),
       );
@@ -146,7 +147,7 @@ test("concurrent close and async disposal share completion and reject further ed
   const api = await stub();
   const first = api.close();
   const second = api[Symbol.asyncDispose]();
-  await expect(api.get("/", { text: "late" })).rejects.toMatchObject({
+  await rejects(api.get("/", { text: "late" }), {
     _tag: "ServerClosed",
   });
   await Promise.all([first, second]);
