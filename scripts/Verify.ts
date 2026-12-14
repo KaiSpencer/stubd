@@ -25,30 +25,40 @@ const run = (
   });
   assert.equal(p.exitCode, 0, cmd.join(" "));
 };
-const files = [
-  "packages",
-  "apps",
-  "tests",
-  "scripts",
-  "benchmarks",
-  "examples",
-];
-run([
-  bun,
-  "fmt",
-  "--check",
-  ...files,
-  "package.json",
-  "tsconfig.json",
-  "tsconfig.base.json",
-]);
-run([bun, "lint", "--max-warnings=0", ...files]);
-run([bun, "check"]);
-for (const project of new Bun.Glob("{apps,packages}/*/tsconfig.json").scanSync(
-  ".",
-))
-  run([bun, "check", "-p", project]);
-run([bun, "test", "./tests"]);
+const stage =
+  process.argv.find((arg) => arg.startsWith("--stage="))?.slice(8) ?? "all";
+assert(
+  ["all", "quality", "tests", "artifacts"].includes(stage),
+  "Unknown verification stage",
+);
+
+if (stage === "all" || stage === "quality") {
+  const files = [
+    "packages",
+    "apps",
+    "tests",
+    "scripts",
+    "benchmarks",
+    "examples",
+  ];
+  run([
+    bun,
+    "fmt",
+    "--check",
+    ...files,
+    "package.json",
+    "tsconfig.json",
+    "tsconfig.base.json",
+  ]);
+  run([bun, "lint", "--max-warnings=0", ...files]);
+  run([bun, "check"]);
+  for (const project of new Bun.Glob(
+    "{apps,packages}/*/tsconfig.json",
+  ).scanSync("."))
+    run([bun, "check", "-p", project]);
+}
+if (stage === "all" || stage === "tests") run([bun, "test", "./tests"]);
+if (stage === "quality" || stage === "tests") process.exit(0);
 if (process.argv.includes("--changed")) {
   const changes = Bun.spawnSync([
     "git",

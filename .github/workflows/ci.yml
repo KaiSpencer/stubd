@@ -1,0 +1,97 @@
+name: Verify
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs: ${{ steps.diff.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: diff
+        shell: bash
+        run: |
+          # The PR merge commit's first parent is the base under test.
+          docs=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/files"
+            docs=true
+            while IFS= read -r -d '' path; do
+              [[ "$path" == *.md ]] && continue
+              docs=false
+              break
+            done < "$RUNNER_TEMP/files"
+          fi
+          echo "docs=$docs" >> "$GITHUB_OUTPUT"
+
+  review:
+    name: Dependency review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun audit --audit-level=high
+
+  verify:
+    needs: changes
+    if: needs.changes.outputs.docs == 'false'
+    name: ${{ matrix.stage }} (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [quality, tests, artifacts]
+        runner: [ubuntu-24.04]
+        include:
+          - { stage: artifacts, runner: ubuntu-24.04-arm }
+          - { stage: artifacts, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - shell: bash
+        run: bun run verify --stage=${{ matrix.stage }} 2>&1 | tee "$RUNNER_TEMP/verify.log"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.stage }}-${{ matrix.runner }}
+          path: ${{ runner.temp }}/verify.log
+          retention-days: 5
+
+  gate:
+    name: CI
+    if: always()
+    needs: [changes, review, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          DOCS: ${{ needs.changes.outputs.docs }}
+          REVIEW: ${{ needs.review.result }}
+          VERIFY: ${{ needs.verify.result }}
+        run: |
+          [[ "$CHANGES" == success ]]
+          [[ "$REVIEW" == success ]]
+          [[ "$VERIFY" == success || ( "$DOCS" == true && "$VERIFY" == skipped ) ]]

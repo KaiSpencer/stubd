@@ -20,6 +20,25 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
 - `bun run bench` measures a local SDK first response, 1,000 verified requests
   at concurrency ten, cleanup and process RSS. No performance threshold is set.
 
+## Continuous integration
+
+The required GitHub Actions check is `CI`. Keep PRs up to date with main.
+The same gate runs for merge groups and pushes to main. Markdown-only PRs
+skip verification after comparing the merge commit against its first parent.
+
+Reproduce a job with `bun run verify --stage=quality`, `--stage=tests` or
+`--stage=artifacts`. The first two run on Linux x64. Artifacts run on Linux
+x64, Linux ARM64 and Apple Silicon. Each runner builds its own executable
+and npm tarball. When changing .bun-version, update the expected revision
+in .github/actions/setup/action.yml too. Every PR runs
+`bun audit --audit-level=high` against the entire workspace lockfile.
+
+CodeQL runs on PRs and weekly. Maintenance records benchmark JSON on main
+and nightly, and runs full verification nightly on Node 24 and the latest
+Bun canary separately. These workflows are outside the required gate.
+The hosted Renovate app needs repository access for weekly grouped updates.
+Update Effect and Bun manually to keep the subtree and revision in sync.
+
 ## Running contracts
 
 Bun discovers and runs every test. Use these commands from the repository root.
