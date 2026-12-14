@@ -14,7 +14,7 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
   library checking enabled. Node and Bun both execute the example.
 - `bun run verify:changed --dry-run` prints the selection for uncommitted changes.
   Documentation and contract-test-only changes skip the artifact matrix.
-- `bun run build:local` creates dist/stubd, dist/stubd-aot and the private
+- `bun run build:local` creates one AOT executable at `dist/stubd` and the private
   dist/stubd.tgz. Bun also generates experimental AOT source next to declarations
   in dist/decl. Only the declarations go into the package alongside built JS.
 - `bun run bench` measures a local SDK first response, 1,000 verified requests

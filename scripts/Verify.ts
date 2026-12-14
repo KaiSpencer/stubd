@@ -77,7 +77,6 @@ const journeys = (bin: string, extra: Record<string, string> = {}) =>
     ...extra,
   });
 journeys("dist/stubd");
-journeys("dist/stubd-aot");
 
 // Install outside the workspace. Missing exports or private dependencies must fail.
 const cwd = mkdtempSync(resolve(tmpdir(), "stubd-consumer-"));

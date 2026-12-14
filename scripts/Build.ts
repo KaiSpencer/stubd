@@ -94,13 +94,4 @@ run(
   ["pm", "pack", "--ignore-scripts", "--filename", resolve("dist/stubd.tgz")],
   out,
 );
-for (const aot of [false, true]) {
-  run([
-    "build",
-    cli,
-    "--compile",
-    ...(aot ? ["--aot"] : []),
-    "--outfile",
-    aot ? "dist/stubd-aot" : "dist/stubd",
-  ]);
-}
+run(["build", cli, "--compile", "--aot", "--outfile", "dist/stubd"]);
