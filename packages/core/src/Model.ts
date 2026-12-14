@@ -1,5 +1,5 @@
 import { Schema as S } from "effect";
-import { Change, GetRule } from "./Rules.js";
+import { Change, ResponseBody, Path } from "./Rules.js";
 export * from "./Rules.js";
 export * from "./Errors.js";
 export const Port = S.Int.check(
@@ -16,14 +16,18 @@ export const SocketPath = S.String.check(S.isStartingWith("/")).pipe(
   S.brand("SocketPath"),
 );
 export type SocketPath = typeof SocketPath.Type;
-export const ListenerUrl = S.String.check(
-  S.isPattern(/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}(?:\/[^?#]*)?$/),
-).pipe(S.brand("ListenerUrl"));
+export const ListenerUrl = S.TemplateLiteral([
+  "http://127.0.0.1:",
+  Port,
+  S.Union([Path, S.Literal("")]),
+])
+  .check(S.isPattern(/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}(?:\/[^?#]*)?$/))
+  .pipe(S.brand("ListenerUrl"));
 export type ListenerUrl = typeof ListenerUrl.Type;
 export const Get = S.Struct({
   port: RequestedPort,
-  path: GetRule.fields.path,
-  text: GetRule.fields.text,
+  path: Path,
+  ...ResponseBody.fields,
 });
 export const Stop = S.Struct({ port: Port });
 export const Registration = S.TaggedStruct("Registered", {

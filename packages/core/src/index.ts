@@ -2,10 +2,16 @@ import { Effect, Schema as S, SchemaIssue } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
   Failure,
-  Issue,
+  StubdError,
+  PortInUse,
+  ListenFailed,
+  ServerClosed,
+  RequestTimeout,
+  SessionUnavailable,
+  OutcomeUnknown,
   ResponseBody,
   Path,
-  GetRule,
+  exactGet,
   InvalidTarget,
   Get,
   Stop,
@@ -14,20 +20,19 @@ import {
 } from "./Model";
 export * from "./Model";
 
-export const Diagnostic = S.Struct({
-  _tag: S.String,
-  code: S.String,
-  message: S.String,
-  suggestion: S.String,
-  port: S.optionalKey(S.Int),
-  issues: S.optionalKey(S.Array(Issue)),
-});
+const detail = { message: S.NonEmptyString, suggestion: S.NonEmptyString };
+export const Diagnostic = S.Union([
+  S.Struct({ ...InvalidTarget.fields, ...detail }),
+  S.Struct({ ...PortInUse.fields, ...detail }),
+  S.Struct({ ...ListenFailed.fields, ...detail }),
+  S.Struct({ ...ServerClosed.fields, ...detail }),
+  S.Struct({ ...RequestTimeout.fields, ...detail }),
+  S.Struct({ ...SessionUnavailable.fields, ...detail }),
+  S.Struct({ ...OutcomeUnknown.fields, ...detail }),
+]).pipe(S.toTaggedUnion("_tag"));
 export const diagnostic = (error: Failure) =>
   Diagnostic.make({
-    ...(error._tag === "InvalidTarget" ? { issues: error.issues } : {}),
-    _tag: error._tag,
-    code: error.code,
-    ...("port" in error ? { port: error.port } : {}),
+    ...S.encodeSync(Failure)(error),
     message: error.message,
     suggestion: error.suggestion,
   });
@@ -58,7 +63,7 @@ export const decodeSdkGet = Effect.fnUntraced(function* (
     { path, response },
     strict,
   ).pipe(Effect.mapError(invalid));
-  return GetRule.make({ path: input.path, text: input.response.text });
+  return exactGet(input.path, input.response.text);
 });
 export const decodeGet = (input: unknown) =>
   S.decodeUnknownEffect(Get)(input, strict).pipe(Effect.mapError(invalid));
@@ -79,7 +84,7 @@ export const stopTarget = Effect.fnUntraced(function* (raw: string) {
   const [, port] = yield* S.decodeUnknownEffect(bare)(raw).pipe(
     Effect.mapError(invalid),
   );
-  return yield* decodeStop({ port });
+  return { port };
 });
 export const operations = {
   get: {
@@ -87,13 +92,13 @@ export const operations = {
       "Set a static GET response. Port 0 allocates an unused loopback port.",
     payload: Get,
     success: Registration,
-    error: Failure,
+    error: StubdError,
   },
   stop: {
     description: "Stop a listener owned by this session. Safe to repeat.",
     payload: Stop,
     success: Disposal,
-    error: Failure,
+    error: S.Never,
   },
 };
 export const Api = RpcGroup.make(

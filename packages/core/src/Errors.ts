@@ -77,16 +77,34 @@ export class RequestTimeout extends S.TaggedError<RequestTimeout>()(
     return "Check the session before retrying. Repeating a port-zero request may allocate a second listener.";
   }
 }
-export const Failure = S.Union([
-  RequestTimeout,
+export class OutcomeUnknown extends S.TaggedError<OutcomeUnknown>()(
+  "OutcomeUnknown",
+  {
+    code: S.tag("OUTCOME_UNKNOWN"),
+  },
+) {
+  override get message() {
+    return "The daemon reply was lost or invalid. The outcome is unknown.";
+  }
+  get suggestion() {
+    return "Check the session before retrying. Repeating a port-zero request may allocate a second listener.";
+  }
+}
+
+export const StubdError = S.Union([
   InvalidTarget,
   PortInUse,
   ListenFailed,
-  SessionUnavailable,
   ServerClosed,
 ]);
+export type StubdError = typeof StubdError.Type;
+export const TransportFailure = S.Union([
+  SessionUnavailable,
+  RequestTimeout,
+  OutcomeUnknown,
+]);
+export type TransportFailure = typeof TransportFailure.Type;
+export const Failure = S.Union([StubdError, TransportFailure]);
 export type Failure = typeof Failure.Type;
-
 export type BindError = InvalidTarget | ListenFailed | PortInUse;
 export type RuleError = InvalidTarget | ServerClosed;
-export type StubdError = BindError | RuleError;

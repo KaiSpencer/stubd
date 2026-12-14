@@ -2,7 +2,6 @@
 import { Config, Console, Effect } from "effect";
 import { Argument, Command, Flag, CliOutput } from "effect/cli";
 import {
-  decodeGet,
   stopTarget,
   target,
   type Registration,
@@ -10,6 +9,7 @@ import {
 } from "@stubd/core";
 import { services, runMain } from "#platform";
 import { version } from "../package.json";
+import * as Operations from "./Operations";
 import { DaemonClient } from "./DaemonClient";
 import { classify } from "./Failures";
 import { daemon } from "./Daemon";
@@ -40,12 +40,9 @@ const get = Command.make(
   },
   (o) =>
     Effect.gen(function* () {
-      const rule = yield* decodeGet({
-        ...(yield* target(o.address)),
-        text: o.text,
-      });
-      const client = yield* DaemonClient;
-      yield* print(yield* client.get(rule), o.format);
+      const input = yield* target(o.address);
+      const result = yield* Operations.get({ ...input, text: o.text });
+      yield* print(result, o.format);
     }).pipe(Effect.provide(DaemonClient.layer(o.session))),
 ).pipe(
   Command.withDescription(
@@ -58,8 +55,7 @@ const stop = Command.make(
   (o) =>
     Effect.gen(function* () {
       const rule = yield* stopTarget(o.address);
-      const client = yield* DaemonClient;
-      yield* print(yield* client.stop(rule), o.format);
+      yield* print(yield* Operations.stop(rule), o.format);
     }).pipe(Effect.provide(DaemonClient.layer(o.session))),
 ).pipe(Command.withDescription("Release a listener by :port"));
 const root = Command.make("stubd").pipe(

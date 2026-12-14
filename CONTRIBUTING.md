@@ -25,8 +25,9 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
 1. **core** owns the schema model, strict decoders and RPC contract. A requested
    port may be zero. Registered ports are branded and always positive.
 2. **runtime** binds one scoped engine to each standalone HTTP listener.
-   Session.layer serializes listener changes
-   with one semaphore. Waiting for ownership and binding remain interruptible.
+   Session.layer uses RcMap to share a semaphore among operations on the
+   same port. Unrelated ports proceed independently. The last operation
+   releases the lock entry. Waiting for ownership and binding remain interruptible.
    Publishing an acquired listener and retiring a stopped one are protected
    from interruption. A child scope owns each listener. Port zero has no stable
    key until bind completes, and ownership outlives the creating RPC.
@@ -34,7 +35,8 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
    adapters. **platform-posix** owns detached processes and socket discovery.
    Separate tsconfigs keep platform globals out of portable packages.
 4. **stubd** provides scoped Effect and async disposable APIs. The CLI app
-   adapts Effect CLI and MCP Toolkit to the DaemonClient service. The MCP
+   routes Effect CLI and MCP Toolkit through [shared operations](apps/cli/src/Operations.ts)
+   that decode each command before calling the injected DaemonClient. The MCP
    boundary supplies JSON schemas and decodes inside handlers so malformed
    calls receive the same structured diagnostics as CLI requests. Clients probe the
    socket before launching a detached daemon. They never retry an ambiguous
@@ -53,8 +55,10 @@ and the [two-adapter contract](tests/contracts/engine.test.ts). The internal
 server. It has no public package stability commitment.
 
 - **Choose a target first.** The CLI and RPC get command includes a requested
-  port. Session uses it to find or create a listener, then registers a GetRule
-  containing only path and text. A future interceptor should select an engine
+  port. Session uses it to find or create a listener, then registers a Rule.
+  The SDK and daemon both use exactGet. It pairs an Exact matcher (GET and
+  path) with a Text behavior. Only the matcher determines replacement identity.
+  Keep authoring helpers separate from this serializable schema. A future interceptor should select an engine
   by the allowed origin before matching, including scheme and effective port.
   Identical paths on different origins must remain independent.
 - **Resolve in the request path.** Effect Scope owns the engine. The owner
@@ -82,5 +86,6 @@ Use Deferred and Fiber for lifecycle ordering and TestClock for deadlines.
 Use the real process journeys for signals, IPC, recovery and installation.
 STUBD_REQUEST_MS defaults to 5000 per RPC and STUBD_IDLE_MS defaults to 500
 between idle checks. Both accept integer milliseconds from 1 through 60000.
-The daemon needs two idle checks before shutdown. A timeout never replays a
-command. Inspect structured diagnostics without echoing response bodies.
+The daemon needs two idle checks before shutdown. A failure during discovery yields SESSION_UNAVAILABLE. Once an RPC starts,
+a deadline yields REQUEST_TIMEOUT and a lost reply yields OUTCOME_UNKNOWN.
+Neither triggers a replay. Inspect structured diagnostics without echoing response bodies.

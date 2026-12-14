@@ -26,7 +26,9 @@ tests/journeys. Run `bun run verify` before handing back changes.
   expressions by default. Keep field diagnostics free of supplied values.
 - Preserve interruption while waiting for a permit or binding. Mask the
   transition that commits ownership or retires a scope. Never replay an RPC
-  after an ambiguous timeout.
+  after an ambiguous timeout or a lost reply. Serialize changes per bound port.
+- Route CLI and MCP commands through Operations. Keep rule data serializable
+  and separate matcher identity, behavior and adapter decisions.
 - Test timing with TestClock and ordering with Deferred. Include cancellation
   during acquisition and finalization. Use Bun tests and the scoped testEffect
   helper. Verify discovery, errors and cleanup through real process journeys.

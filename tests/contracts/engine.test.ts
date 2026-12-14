@@ -8,7 +8,7 @@ import { platform } from "../../packages/platform-bun/src";
 import { testEffect } from "./effect";
 
 const get = (path: string, text: string) =>
-  Engine.GetRule.make({ path: Engine.Path.make(path), text });
+  Engine.exactGet(Engine.Path.make(path), text);
 
 // A test-only host like a browser interceptor. Returning undefined hands the
 // original request back to the host. This test never contacts the upstream.
@@ -111,8 +111,8 @@ test("serializable rules preserve idempotence and exact response text without a 
   fc.assert(
     fc.property(fc.string(), (text) => {
       const rule = get("/hello", text);
-      const decoded = Schema.decodeUnknownSync(Engine.GetRule)(
-        JSON.parse(JSON.stringify(Schema.encodeSync(Engine.GetRule)(rule))),
+      const decoded = Schema.decodeUnknownSync(Engine.Rule)(
+        JSON.parse(JSON.stringify(Schema.encodeSync(Engine.Rule)(rule))),
       );
       Effect.runSync(
         Effect.scoped(
@@ -161,3 +161,20 @@ testEffect(
     expect(yield* Effect.promise(() => response.text())).toBe("");
   }),
 );
+
+test("the portable rule round-trips with only the supported matcher and behavior", () => {
+  const rule = get("/health", "ok");
+  const encoded = Schema.encodeSync(Engine.Rule)(rule);
+  expect(
+    Schema.decodeUnknownSync(Engine.Rule)(JSON.parse(JSON.stringify(encoded))),
+  ).toEqual(rule);
+  expect(
+    Schema.is(Engine.Rule)({
+      ...rule,
+      match: { ...rule.match, method: "POST" },
+    }),
+  ).toBeFalse();
+  expect(
+    Schema.is(Engine.Rule)({ ...rule, behavior: { _tag: "Callback" } }),
+  ).toBeFalse();
+});

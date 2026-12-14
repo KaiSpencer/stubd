@@ -65,3 +65,51 @@ testEffect(
     }).pipe(Effect.provide(Session.layer), Effect.provide(paused));
   }),
 );
+
+testEffect(
+  "a retiring listener blocks its own port only",
+  platform,
+  Effect.gen(function* () {
+    const transport = yield* Transport;
+    const closing = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    let first = true;
+    const delayed = Layer.succeed(Transport)({
+      listen: Effect.fnUntraced(function* (port) {
+        const server = yield* transport.listen(port);
+        if (first) {
+          first = false;
+          yield* Effect.addFinalizer(() =>
+            Effect.andThen(
+              Deferred.succeed(closing, undefined),
+              Deferred.await(release),
+            ),
+          );
+        }
+        return server;
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const s = yield* Session;
+      const a = yield* s.get(rule);
+      const b = yield* s.get(rule);
+      const stop = yield* Effect.forkChild(s.stop(a));
+      yield* Deferred.await(closing);
+      const retry = yield* Effect.forkChild(s.get({ ...rule, port: a.port }), {
+        startImmediately: true,
+      });
+      const other = yield* Effect.forkChild(
+        s.get({ ...rule, port: b.port, text: "changed" }),
+        { startImmediately: true },
+      );
+      const independent = yield* Fiber.await(other).pipe(
+        Effect.timeoutOption("500 millis"),
+        Effect.ensuring(Deferred.succeed(release, undefined)),
+      );
+      expect(independent._tag).toBe("Some");
+      expect((yield* Fiber.join(other)).action).toBe("updated");
+      yield* Fiber.join(stop);
+      expect((yield* Fiber.join(retry)).action).toBe("created");
+    }).pipe(Effect.provide(Session.layer), Effect.provide(delayed));
+  }),
+);

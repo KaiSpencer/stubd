@@ -1,6 +1,12 @@
 // This subpath deliberately has no dependency on the listener or RPC model.
-import { Effect, HashMap, Option, Ref, Schema as S } from "effect";
-import { type Change, type GetRule, ResponseBody } from "./Rules.js";
+import { Effect, Equal, HashMap, Option, Ref, Schema as S } from "effect";
+import {
+  Behavior,
+  Matcher,
+  type Change,
+  type Rule,
+  ResponseBody,
+} from "./Rules.js";
 export * from "./Rules.js";
 
 // The adapter selects one target (e.g. listener or origin) and supplies its
@@ -21,39 +27,47 @@ export class EngineClosed extends S.TaggedError<EngineClosed>()(
 export type Resolve = (
   request: RequestView,
 ) => Effect.Effect<Decision, EngineClosed>;
-// Replies are reused across readers, including untyped JavaScript adapters.
+// Keep the shared miss immutable for untyped adapters.
 const unmatched = Object.freeze(Decision.cases.Unmatched.make({}));
-type Reply = typeof Decision.cases.Respond.Type;
-type Rules = HashMap.HashMap<string, Reply>;
+// Index only the fields relevant to exact matching. Behavior is independent
+// of the request key and can be replaced without changing precedence.
+const key = (method: string, path: string) => method + " " + path;
+const index = Matcher.match({ Exact: ({ method, path }) => key(method, path) });
+const evaluate = Behavior.match({
+  Text: ({ text }) => Object.freeze(Decision.cases.Respond.make({ text })),
+});
+type Rules = HashMap.HashMap<string, Behavior>;
 
 const decide = (rules: Rules, request: RequestView): Decision => {
-  if (request.method !== "GET") return unmatched;
   const [path = ""] = request.target.split("?", 1);
-  return Option.getOrElse(HashMap.get(rules, path), () => unmatched);
+  return Option.match(HashMap.get(rules, key(request.method, path)), {
+    onNone: () => unmatched,
+    onSome: evaluate,
+  });
 };
 
-const put = (rules: Rules, rule: GetRule): readonly [Change, Rules] => {
-  const previous = HashMap.get(rules, rule.path);
-  if (Option.isSome(previous) && previous.value.text === rule.text)
+const put = (rules: Rules, rule: Rule): readonly [Change, Rules] => {
+  const id = index(rule.match);
+  const previous = HashMap.get(rules, id);
+  if (Option.isSome(previous) && Equal.equals(previous.value, rule.behavior))
     return ["unchanged", rules];
-  const reply = Object.freeze(Decision.cases.Respond.make({ text: rule.text }));
   return [
     Option.isNone(previous) ? "created" : "updated",
-    HashMap.set(rules, rule.path, reply),
+    HashMap.set(rules, id, Object.freeze({ ...rule.behavior })),
   ];
 };
 
 // Each binding owns an independent scope. A closed binding is a failure,
 // never a miss that an adapter might forward upstream.
 export const make = Effect.gen(function* () {
-  const state = yield* Ref.make(Option.some(HashMap.empty<string, Reply>()));
+  const state = yield* Ref.make(Option.some(HashMap.empty<string, Behavior>()));
   yield* Effect.addFinalizer(() => Ref.set(state, Option.none()));
   const resolve: Resolve = Effect.fnUntraced(function* (request: RequestView) {
     const rules = yield* Ref.get(state);
     if (Option.isNone(rules)) return yield* new EngineClosed();
     return decide(rules.value, request);
   });
-  const register = Effect.fnUntraced(function* (rule: GetRule) {
+  const register = Effect.fnUntraced(function* (rule: Rule) {
     const action = yield* Ref.modify(state, (current) => {
       if (Option.isNone(current))
         return [Option.none<Change>(), current] as const;

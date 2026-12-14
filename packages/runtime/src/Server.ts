@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Scope } from "effect";
 import * as Engine from "@stubd/core/engine";
 import {
   decodeSdkGet,
@@ -36,15 +36,17 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
     server.address.port,
   ).pipe(Effect.mapError(() => new ListenFailed({ port: input })));
   const url = ListenerUrl.make(`http://127.0.0.1:${port}`);
+  // Retire rule access before waiting for the transport to drain.
+  const serving = yield* Scope.fork(yield* Effect.scope);
   const engine = yield* Engine.make;
-  yield* server.serve(httpAdapter(engine.resolve));
-  const register = Effect.fnUntraced(function* (rule: Engine.GetRule) {
+  yield* server.serve(httpAdapter(engine.resolve)).pipe(Scope.provide(serving));
+  const register = Effect.fnUntraced(function* (rule: Engine.Rule) {
     const action = yield* engine
       .register(rule)
       .pipe(Effect.mapError(() => new ServerClosed()));
     return Registration.make({
       port,
-      url: ListenerUrl.make(url + rule.path),
+      url: ListenerUrl.make(`http://127.0.0.1:${port}${rule.match.path}`),
       action,
     });
   });

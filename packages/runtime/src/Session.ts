@@ -8,11 +8,13 @@ import {
   Scope,
   Ref,
   Semaphore,
+  RcMap,
 } from "effect";
 import {
   Disposal,
   type Get,
-  GetRule,
+  type Rule,
+  exactGet,
   type Port,
   type Registration,
   type Stop,
@@ -39,46 +41,74 @@ export class Session extends Context.Service<
     Effect.gen(function* () {
       const parent = yield* Effect.scope;
       const transport = yield* Transport;
-      // Only listener lifecycle changes take this lock. HTTP reads stay independent.
       const listeners = yield* Ref.make(HashMap.empty<Port, Entry>());
-      const lock = yield* Semaphore.make(1);
-      // Waiting for the permit and binding are interruptible. Once acquired,
-      // publish the listener or close its scope before delivering cancellation.
-      const get = ({ port, path, text }: Get) =>
-        lock.withPermit(
-          Effect.uninterruptibleMask((restore) =>
-            Effect.gen(function* () {
-              const rule = GetRule.make({ path, text });
-              const map = yield* Ref.get(listeners);
-              if (port !== 0) {
-                const entry = HashMap.get(map, port);
-                if (Option.isSome(entry))
-                  return yield* entry.value.server.register(rule);
-              }
-              const scope = yield* Scope.fork(parent);
-              return yield* Effect.gen(function* () {
-                const server = yield* restore(
-                  makeServer(port).pipe(
-                    Effect.provideService(Transport, transport),
-                    Scope.provide(scope),
-                  ),
-                );
-                const result = yield* server.register(rule);
-                yield* Ref.set(
-                  listeners,
-                  HashMap.set(map, server.port, { scope, server }),
-                );
-                return result;
-              }).pipe(
-                Effect.onError((cause) =>
-                  Scope.close(scope, Exit.failCause(cause)),
-                ),
-              );
-            }),
+      // A permit belongs to an operation, a listener to the session. The last
+      // waiter releases the per-port semaphore without retaining idle keys.
+      const locks = yield* RcMap.make({
+        lookup: (_port: Port) => Semaphore.make(1),
+      });
+      const locked = <A, E>(port: Port, operation: Effect.Effect<A, E>) =>
+        Effect.scoped(
+          Effect.flatMap(RcMap.get(locks, port), (lock) =>
+            lock.withPermit(operation),
           ),
         );
+
+      const open = (port: Get["port"], rule: Rule) =>
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            const scope = yield* Scope.fork(parent);
+            return yield* Effect.gen(function* () {
+              const server = yield* restore(
+                makeServer(port).pipe(
+                  Effect.provideService(Transport, transport),
+                  Scope.provide(scope),
+                ),
+              );
+              // A port selected by the OS can be reused before a retiring scope
+              // has finished. Serialize publication against that port's retirement.
+              return yield* Effect.scoped(
+                Effect.gen(function* () {
+                  if (port === 0) {
+                    const lock = yield* RcMap.get(locks, server.port);
+                    yield* restore(lock.takeScoped(1));
+                  }
+                  const result = yield* server.register(rule);
+                  yield* Ref.update(
+                    listeners,
+                    HashMap.set(server.port, { scope, server }),
+                  );
+                  return result;
+                }),
+              );
+            }).pipe(
+              Effect.onError((cause) =>
+                Scope.close(scope, Exit.failCause(cause)),
+              ),
+            );
+          }),
+        );
+
+      const get = Effect.fn("Session.get")(function* ({
+        port,
+        path,
+        text,
+      }: Get) {
+        const rule = exactGet(path, text);
+        if (port === 0) return yield* open(port, rule);
+        return yield* locked(
+          port,
+          Effect.gen(function* () {
+            const entry = HashMap.get(yield* Ref.get(listeners), port);
+            if (Option.isSome(entry))
+              return yield* entry.value.server.register(rule);
+            return yield* open(port, rule);
+          }),
+        );
+      });
       const stop = ({ port }: Stop) =>
-        lock.withPermit(
+        locked(
+          port,
           Effect.uninterruptible(
             Effect.gen(function* () {
               const entry = HashMap.get(yield* Ref.get(listeners), port);

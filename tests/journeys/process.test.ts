@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { createServer, type Socket } from "node:net";
+import { connect, createServer, type Socket } from "node:net";
 import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { once } from "node:events";
 import { shell } from "./shell";
@@ -50,5 +50,56 @@ test("a silent peer times out with unknown outcome and no replay", async () => {
   } finally {
     for (const socket of sockets) socket.destroy();
     server.close();
+  }
+}, 18000);
+
+test("a dropped reply cannot be classified as a failed connection or retried", async () => {
+  const cli = shell();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let calls = 0;
+  const server = createServer((socket) =>
+    socket.once("data", () => {
+      calls++;
+      socket.destroy();
+    }),
+  );
+  server.listen(pathFor(cli.session));
+  await once(server, "listening");
+  try {
+    const result = await cli.invoke(
+      2,
+      "get",
+      ":0/x",
+      "--text",
+      "ok",
+      "--format",
+      "json",
+    );
+    expect(calls).toBe(1);
+    expect(result.code).toBe("OUTCOME_UNKNOWN");
+  } finally {
+    server.close();
+  }
+});
+
+test("unfinished headers cannot hold a listener or block another port", async () => {
+  const cli = shell();
+  const a = await cli.get(0, "/x", "ok");
+  const b = await cli.get(0, "/x", "ok");
+  const socket = connect(a.port, "127.0.0.1");
+  try {
+    await once(socket, "connect");
+    socket.on("error", () => {}); // Shutdown can reset a connection with incomplete input.
+    socket.write("GET / HTTP/1.1\r\nHost: localhost\r\n");
+    const [stopped, updated] = await Promise.all([
+      cli.stop(a.port),
+      cli.get(b.port, "/x", "changed"),
+    ]);
+    expect(stopped.action).toBe("stopped");
+    expect(updated.action).toBe("updated");
+    expect(await (await fetch(updated.url)).text()).toBe("changed");
+  } finally {
+    socket.destroy();
+    await Promise.all([cli.stop(a.port), cli.stop(b.port)]);
   }
 }, 18000);

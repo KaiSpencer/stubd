@@ -1,7 +1,10 @@
 import { Context, Effect, FileSystem, Layer, Schema } from "effect";
 import {
   Disposal,
-  Failure,
+  type Failure,
+  StubdError,
+  OutcomeUnknown,
+  type TransportFailure,
   type Registration,
   type Get,
   type Stop,
@@ -11,14 +14,17 @@ import { available, prepare, socket, unavailable } from "@stubd/platform-posix";
 import { ipcClient } from "#platform";
 import { bounded, timing } from "./Timing";
 
-const isFailure = Schema.is(Failure);
-const rpcError = (error: unknown) => (isFailure(error) ? error : unavailable());
+// Only discovery can prove that we did not dispatch. Once the RPC starts,
+// a broken connection gives no assurance about the server-side outcome.
+const rejected = Schema.is(StubdError);
+const rpcError = (error: unknown) =>
+  rejected(error) ? error : new OutcomeUnknown();
 
 export class DaemonClient extends Context.Service<
   DaemonClient,
   {
     readonly get: (input: Get) => Effect.Effect<Registration, Failure>;
-    readonly stop: (input: Stop) => Effect.Effect<Disposal, Failure>;
+    readonly stop: (input: Stop) => Effect.Effect<Disposal, TransportFailure>;
   }
 >()("@stubd/cli/DaemonClient") {
   static readonly layer = (name: string) =>
@@ -29,30 +35,34 @@ export class DaemonClient extends Context.Service<
         const fs = yield* FileSystem.FileSystem;
         const get = Effect.fn("DaemonClient.get")(
           function* (rule: Get) {
-            const { session, path } = yield* socket(name);
-            yield* prepare(session, path);
+            const { session, path } = yield* socket(name).pipe(
+              Effect.mapError(unavailable),
+            );
+            yield* prepare(session, path).pipe(Effect.mapError(unavailable));
             return yield* Effect.flatMap(connect, (c) => c.get(rule)).pipe(
               Effect.provide(ipcClient(path)),
               Effect.scoped,
+              Effect.mapError(rpcError),
               bounded(requestMs),
             );
           },
           Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.mapError(rpcError),
         );
         const stop = Effect.fn("DaemonClient.stop")(
           function* (rule: Stop) {
-            const { path } = yield* socket(name);
+            const { path } = yield* socket(name).pipe(
+              Effect.mapError(unavailable),
+            );
             if (!(yield* available(path)))
               return Disposal.make({ ...rule, action: "absent" });
             return yield* Effect.flatMap(connect, (c) => c.stop(rule)).pipe(
               Effect.provide(ipcClient(path)),
               Effect.scoped,
+              Effect.mapError(() => new OutcomeUnknown()),
               bounded(requestMs),
             );
           },
           Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.mapError(rpcError),
         );
         return DaemonClient.of({ get, stop });
       }),

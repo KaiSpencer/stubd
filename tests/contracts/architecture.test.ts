@@ -39,6 +39,19 @@ for (const [directory, dependencies] of Object.entries(layers)) {
             file + " imports " + path,
           ).toBeTrue();
         }
+        if (directory === "packages/core" || directory === "packages/runtime")
+          expect(source, file).not.toMatch(/\b(?:Bun|process)\./);
+        if (
+          directory === "apps/cli" &&
+          (file === "main.ts" || file === "Mcp.ts")
+        ) {
+          expect(
+            ts
+              .scanImports(source.replace(/^#!.*\n/, ""))
+              .map((entry) => entry.path),
+          ).toContain("./Operations");
+          expect(source, file).not.toMatch(/\bdecode(?:Get|Stop)\b/);
+        }
         if (directory !== "packages/stubd" && directory !== "apps/cli")
           expect(source, file).not.toMatch(
             /\bEffect\.run(?:Promise|Sync|Fork)/,

@@ -1,12 +1,7 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
-import {
-  Diagnostic,
-  diagnostic,
-  operations,
-  decodeGet,
-  decodeStop,
-} from "@stubd/core";
+import { Diagnostic, diagnostic, operations } from "@stubd/core";
+import * as Operations from "./Operations";
 import { DaemonClient } from "./DaemonClient";
 import { version } from "../package.json";
 
@@ -48,13 +43,13 @@ export const mcp = Effect.gen(function* () {
   const remote = yield* DaemonClient;
   const handlers = toolkit.toLayer({
     get: (args) =>
-      decodeGet(args).pipe(
-        Effect.flatMap(remote.get),
+      Operations.get(args).pipe(
+        Effect.provideService(DaemonClient, remote),
         Effect.mapError(diagnostic),
       ),
     stop: (args) =>
-      decodeStop(args).pipe(
-        Effect.flatMap(remote.stop),
+      Operations.stop(args).pipe(
+        Effect.provideService(DaemonClient, remote),
         Effect.mapError(diagnostic),
       ),
   });

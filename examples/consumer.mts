@@ -20,3 +20,8 @@ await Effect.runPromise(
     }),
   ),
 );
+
+const closing = api.close();
+assert.equal(closing, api[Symbol.asyncDispose]());
+await assert.rejects(api.get("/", { text: "late" }), { _tag: "ServerClosed" });
+await closing;

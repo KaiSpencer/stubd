@@ -145,3 +145,15 @@ test("a tagged bind failure can be recovered without losing the original listene
     ),
   );
 });
+
+test("concurrent close and async disposal share completion and reject further edits", async () => {
+  const api = await stub();
+  const first = api.close();
+  const second = api[Symbol.asyncDispose]();
+  await expect(api.get("/", { text: "late" })).rejects.toMatchObject({
+    _tag: "ServerClosed",
+  });
+  await Promise.all([first, second]);
+  expect(Object.is(first, second)).toBeTrue();
+  await closed(api.url);
+});

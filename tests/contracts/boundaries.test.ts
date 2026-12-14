@@ -3,6 +3,10 @@ import { Cause, ConfigProvider, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   Diagnostic,
+  Disposal,
+  OutcomeUnknown,
+  ListenerUrl,
+  operations,
   Failure,
   ListenFailed,
   PortInUse,
@@ -14,6 +18,8 @@ import {
   Path,
 } from "../../packages/core/src";
 import { stub } from "../../packages/stubd/src";
+import { DaemonClient } from "../../apps/cli/src/DaemonClient";
+import * as Operations from "../../apps/cli/src/Operations";
 import { classify } from "../../apps/cli/src/Failures";
 import { bounded, timing } from "../../apps/cli/src/Timing";
 import { tools } from "../../apps/cli/src/Mcp";
@@ -75,6 +81,7 @@ test("typed errors round-trip over the wire with redacted, structured issues", (
   for (const failure of [
     bad,
     new RequestTimeout(),
+    new OutcomeUnknown(),
     new SessionUnavailable(),
     new ServerClosed(),
     new ListenFailed({ port: 80 }),
@@ -125,3 +132,50 @@ test("JavaScript callers receive typed failures before accessing response fields
   });
   expect((await api.get("/hello", { text: "ok" })).action).toBe("created");
 });
+
+test("diagnostics and RPC errors preserve their variant contracts", () => {
+  const conflict = diagnostic(new PortInUse({ port: 2222 }));
+  expect(
+    Schema.is(Diagnostic)({ ...conflict, code: "REQUEST_TIMEOUT" }),
+  ).toBeFalse();
+  expect(Schema.is(Diagnostic)({ ...conflict, port: undefined })).toBeFalse();
+  expect(Schema.is(operations.get.error)(new SessionUnavailable())).toBeFalse();
+  expect(Schema.is(operations.stop.error)(new ServerClosed())).toBeFalse();
+});
+test("listener URLs respect bound port and path constraints", () => {
+  const valid = Schema.is(ListenerUrl);
+  for (const tail of [
+    "0",
+    "99999",
+    "65536/x",
+    "80//x",
+    "80/..",
+    "80/a b",
+    "80/a?b",
+  ])
+    expect(valid("http://127.0.0.1:" + tail), tail).toBeFalse();
+  expect(valid("http://127.0.0.1:65535/hello")).toBeTrue();
+});
+
+testEffect(
+  "application operations reject invalid commands before dispatch and preserve domain failures",
+  Layer.succeed(DaemonClient)({
+    get: ({ port }) => Effect.fail(new PortInUse({ port })),
+    stop: ({ port }) =>
+      Effect.succeed(Disposal.make({ port, action: "absent" })),
+  }),
+  Effect.gen(function* () {
+    expect(
+      (yield* Effect.flip(Operations.get({ port: 80, path: "//x", text: "" })))
+        ._tag,
+    ).toBe("InvalidTarget");
+    expect((yield* Effect.flip(Operations.stop({ port: 0 })))._tag).toBe(
+      "InvalidTarget",
+    );
+    expect(
+      (yield* Effect.flip(Operations.get({ port: 80, path: "/x", text: "" })))
+        ._tag,
+    ).toBe("PortInUse");
+    expect((yield* Operations.stop({ port: 80 })).action).toBe("absent");
+  }),
+);

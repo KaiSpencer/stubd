@@ -33,8 +33,11 @@ route on that listener. Repeating stop returns `absent`.
 Run `bun run dev describe` for JSON schemas and executable argument arrays.
 Use `--format json` for one result on stdout. Expected failures exit 2 with a code,
 message and suggestion. Invalid targets include field-level issues. Unexpected
-internal failures exit 1. A REQUEST_TIMEOUT means the outcome is unknown.
-Check the session before retrying a port-zero request. Configure an MCP stdio client with command `bun`
+internal failures exit 1. A deadline (`REQUEST_TIMEOUT`) or lost reply
+(`OUTCOME_UNKNOWN`) means the command may already have succeeded. Stubd
+does not retry it. Repeating a port-zero request can create a second listener.
+
+Configure an MCP stdio client with command `bun`
 and arguments `["/absolute/path/to/stubd/apps/cli/src/main.ts","mcp"]`.
 MCP exposes the same get and stop operations.
 
