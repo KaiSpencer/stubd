@@ -1,90 +1,238 @@
-// This subpath deliberately has no dependency on the listener or RPC model.
 import { Effect, Equal, HashMap, Option, Ref, Schema as S } from "effect";
 import {
-  Behavior,
-  Matcher,
   type Change,
   type RuleData,
   Decision,
+  normalize,
+  parameter,
+  label,
+  pathMatches,
+  parseQuery,
+  checkFields,
+  checkBody,
+  needsJson,
+  isJsonType,
+  type Evidence,
+  type Conditions,
 } from "./RuleData.js";
 export * from "./RuleData.js";
-
-// The adapter selects one target (e.g. listener or origin) and supplies its
-// origin-form request target. Don't decode escapes or normalize trailing slashes.
-export const RequestView = S.Struct({ method: S.String, target: S.String });
+export const RequestView = S.Struct({
+  method: S.String,
+  target: S.String,
+  headers: S.optionalKey(S.Record(S.String, S.String)),
+});
 export type RequestView = typeof RequestView.Type;
 export class EngineClosed extends S.TaggedError<EngineClosed>()(
   "EngineClosed",
   {},
 ) {}
-
-// A consumer that serves requests needs no write access to the rules.
+export class BodyUnavailable extends S.TaggedError<BodyUnavailable>()(
+  "BodyUnavailable",
+  {
+    reason: S.Literals(["unsupported", "too-large", "timeout", "unavailable"]),
+  },
+) {}
+export type Trace = { ruleId?: string; explanations: string[] };
 export type Resolve = (
   request: RequestView,
-) => Effect.Effect<Decision, EngineClosed>;
-// Keep the shared miss immutable for untyped adapters.
+  read?: Effect.Effect<Evidence, BodyUnavailable>,
+  trace?: Trace,
+) => Effect.Effect<Decision, EngineClosed | BodyUnavailable>;
 const unmatched = Object.freeze(Decision.cases.Unmatched.make({}));
-// Index only the fields relevant to exact matching. Behavior is independent
-// of the request key and can be replaced without changing precedence.
-const key = (method: string, path: string) => method + " " + path;
-const index = Matcher.match({ Exact: ({ method, path }) => key(method, path) });
-const evaluate = Behavior.match({
-  Static: ({ response }) =>
-    Object.freeze(Decision.cases.Respond.make({ response })),
-});
-type Rules = HashMap.HashMap<string, RuleData>;
-
-const decide = (rules: Rules, request: RequestView): Decision => {
-  const [path = ""] = request.target.split("?", 1);
-  return Option.match(HashMap.get(rules, key(request.method, path)), {
-    onNone: () => unmatched,
-    onSome: (rule) => evaluate(rule.behavior),
-  });
-};
-
-const put = (rules: Rules, rule: RuleData): readonly [Change, Rules] => {
-  const id = index(rule.match);
-  const previous = HashMap.get(rules, id);
-  const next = Object.freeze({ ...rule.behavior });
-  if (Option.isSome(previous) && Equal.equals(previous.value.behavior, next))
-    return ["unchanged", rules];
-  return [
-    Option.isNone(previous) ? "created" : "updated",
-    HashMap.set(rules, id, {
-      match: Object.freeze({ ...rule.match }),
-      behavior: next,
-    }),
+function leaves(value: S.Json): number {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    return 1;
+  return Math.max(
+    1,
+    Object.values(value).reduce<number>((n, v) => n + leaves(v), 0),
+  );
+}
+function weight(o: Conditions) {
+  return (
+    Object.values(o.query ?? {}).reduce(
+      (n, v) => n + (typeof v === "string" ? 1 : v.length),
+      0,
+    ) +
+    Object.keys(o.headers ?? {}).length +
+    (o.json !== undefined
+      ? leaves(o.json)
+      : o.jsonExact !== undefined
+        ? leaves(o.jsonExact)
+        : 0)
+  );
+}
+function bodySummary(o: Conditions) {
+  const kind = o.json !== undefined ? "json" : "jsonExact";
+  const value = o[kind];
+  if (value === undefined) return [];
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    return [kind];
+  const keys = Object.keys(value);
+  return keys.length ? keys.map((key) => kind + "." + label(key)) : [kind];
+}
+const compile = (rule: RuleData, sequence: number) => {
+  const { method, path } = rule.match;
+  const { priority = 0, ...conditions } = normalize(rule.match.options ?? {});
+  const parts = path.split("/");
+  const params = parts.filter(parameter).length;
+  // Parameter names are labels. Use null so a literal colon stays distinct.
+  const shape = parts.map((p) => (parameter(p) ? null : p));
+  const identity = JSON.stringify([shape, conditions]);
+  const bucket = method + (params ? " template " + parts.length : " " + path);
+  const summary = [
+    ...Object.keys(conditions.query ?? {}).map((k) => "query." + label(k)),
+    ...Object.keys(conditions.headers ?? {}).map((k) => "header." + k),
+    ...bodySummary(conditions),
   ];
+  return {
+    method,
+    path,
+    identity,
+    bucket,
+    params,
+    conditions,
+    summary: Object.freeze(summary),
+    priority,
+    score: weight(conditions),
+    sequence,
+    ruleId: "r" + sequence,
+    response: rule.behavior.response,
+  };
 };
-
-// Each binding owns an independent scope. A closed binding is a failure,
-// never a miss that an adapter might forward upstream.
+type Entry = ReturnType<typeof compile>;
+type Rules = HashMap.HashMap<string, readonly Entry[]>;
+const order = (a: Entry, b: Entry) =>
+  b.priority - a.priority ||
+  a.params - b.params ||
+  b.score - a.score ||
+  Number(b.conditions.jsonExact !== undefined) -
+    Number(a.conditions.jsonExact !== undefined) ||
+  b.sequence - a.sequence;
+const candidates = (rules: Rules, method: string, path: string) => {
+  const exact = Option.getOrElse(
+    HashMap.get(rules, method + " " + path),
+    () => [],
+  );
+  const patterns = HashMap.get(
+    rules,
+    method + " template " + path.split("/").length,
+  );
+  if (Option.isNone(patterns)) return exact;
+  // Both buckets are already ordered. Merge without re-sorting on every hit.
+  const result: Entry[] = [];
+  let index = 0;
+  for (const pattern of patterns.value) {
+    if (!pathMatches(pattern.path, path)) continue;
+    let literal = exact[index];
+    while (literal && order(literal, pattern) < 0) {
+      result.push(literal);
+      literal = exact[++index];
+    }
+    result.push(pattern);
+  }
+  return result.concat(exact.slice(index));
+};
 export const make = Effect.gen(function* () {
-  const state = yield* Ref.make(Option.some(HashMap.empty<string, RuleData>()));
+  const state = yield* Ref.make(Option.some<Rules>(HashMap.empty()));
+  let sequence = 0;
   yield* Effect.addFinalizer(() => Ref.set(state, Option.none()));
-  const resolve: Resolve = Effect.fnUntraced(function* (request: RequestView) {
+  const resolve: Resolve = Effect.fnUntraced(function* (
+    request: RequestView,
+    read?: Effect.Effect<Evidence, BodyUnavailable>,
+    trace?: Trace,
+  ) {
     const rules = yield* Ref.get(state);
     if (Option.isNone(rules)) return yield* new EngineClosed();
-    return decide(rules.value, request);
+    const path = request.target.split("?", 1)[0] ?? "";
+    const entries = candidates(rules.value, request.method, path);
+    const headers = request.headers ?? {};
+    let fields: Evidence = { headers };
+    let body: Evidence | undefined;
+    for (const entry of entries) {
+      const o = entry.conditions;
+      if (o.query && !fields.query)
+        fields = { headers, query: parseQuery(request.target) };
+      let issue = entry.score ? checkFields(o, fields) : undefined;
+      if (!issue && needsJson(o)) {
+        if (!isJsonType(headers["content-type"]))
+          issue = "Expected JSON content type";
+        else {
+          if (!read)
+            return yield* new BodyUnavailable({ reason: "unsupported" });
+          if (!body) {
+            body = yield* read;
+            if (Option.isNone(yield* Ref.get(state)))
+              return yield* new EngineClosed();
+          }
+          if (!body.bodyKnown)
+            return yield* new BodyUnavailable({ reason: "unavailable" });
+          issue = checkBody(o, body);
+        }
+      }
+      if (!issue) {
+        if (trace) trace.ruleId = entry.ruleId;
+        return Decision.cases.Respond.make({ response: entry.response });
+      }
+      if (trace && trace.explanations.length < 5)
+        trace.explanations.push(entry.ruleId + " " + issue);
+    }
+    if (trace && !entries.length)
+      trace.explanations.push("No rule for this method and path");
+    return unmatched;
   });
-  const register = Effect.fnUntraced(function* (rule: RuleData) {
-    const action = yield* Ref.modify(state, (current) => {
+  const save = Effect.fnUntraced(function* (rule: RuleData) {
+    const result = yield* Ref.modify(state, (current) => {
       if (Option.isNone(current))
-        return [Option.none<Change>(), current] as const;
-      const [change, next] = put(current.value, rule);
-      return [Option.some(change), Option.some(next)] as const;
+        return [
+          Option.none<{ action: Change; ruleId: string }>(),
+          current,
+        ] as const;
+      const next = compile(rule, sequence + 1);
+      const bucket = Option.getOrElse(
+        HashMap.get(current.value, next.bucket),
+        () => [],
+      );
+      const prev = bucket.find((r) => r.identity === next.identity);
+      if (prev) {
+        next.sequence = prev.sequence;
+        next.ruleId = prev.ruleId;
+        if (
+          prev.priority === next.priority &&
+          prev.path === next.path &&
+          Equal.equals(prev.response, next.response)
+        )
+          return [
+            Option.some({ action: "unchanged" as const, ruleId: prev.ruleId }),
+            current,
+          ] as const;
+      } else sequence++;
+      const entries = [...bucket.filter((r) => r !== prev), next].sort(order);
+      return [
+        Option.some({
+          action: prev ? ("updated" as const) : ("created" as const),
+          ruleId: next.ruleId,
+        }),
+        Option.some(HashMap.set(current.value, next.bucket, entries)),
+      ] as const;
     });
-    if (Option.isNone(action)) return yield* new EngineClosed();
-    return action.value;
+    if (Option.isNone(result)) return yield* new EngineClosed();
+    return result.value;
   });
+  const register = (rule: RuleData) => Effect.map(save(rule), (r) => r.action);
   const rules = Effect.gen(function* () {
     const current = yield* Ref.get(state);
     if (Option.isNone(current)) return yield* new EngineClosed();
-    return Array.from(HashMap.values(current.value), ({ match, behavior }) => ({
-      method: match.method,
-      path: match.path,
-      status: behavior.response.status,
-    }));
+    return Array.from(HashMap.values(current.value))
+      .flat()
+      .sort((a, b) => a.sequence - b.sequence)
+      .map(({ method, path, response, priority, ruleId, summary }) => ({
+        method,
+        path,
+        status: response.status,
+        priority,
+        ruleId,
+        conditions: summary,
+      }));
   });
-  return { register, resolve, rules };
+  return { register, save, resolve, rules };
 });

@@ -22,6 +22,7 @@ export default defineConfig({
       text: "Guides",
       items: [
         { text: "Point your app at a mock", link: "/guides/endpoint" },
+        { text: "Match requests on one endpoint", link: "/guides/matching" },
         { text: "Test with JavaScript", link: "/guides/javascript" },
         { text: "Test with Effect", link: "/guides/effect" },
         { text: "Run tests in parallel", link: "/guides/parallel" },

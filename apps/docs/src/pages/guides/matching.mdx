@@ -1,0 +1,88 @@
+# Match requests on one endpoint
+
+Test a declined payment and a successful payment without changing the server between requests. Use synthetic data. CLI arguments can appear in shell history, and anyone who can reach the listener can try its rules.
+
+## Return a different response for each card
+
+```sh
+npx stubd post :2222/orders/:id/pay --status 400
+npx stubd post :2222/orders/:id/pay --match-json '{"card":"valid"}' --status 201
+npx stubd post :2222/orders/:id/pay --match-json '{"card":"declined"}' --status 402 --json '{"error":"card_declined"}' --format json
+```
+
+Save the last command's `ruleId`. On a fresh listener it will be `r3`. Replace `:id` with a real order ID when calling the endpoint.
+
+```sh
+curl -i http://127.0.0.1:2222/orders/42/pay \
+  -H 'Content-Type: application/json' -d '{"card":"declined","amount":100}'
+curl -i http://127.0.0.1:2222/orders/43/pay \
+  -H 'Content-Type: application/json' -d '{"card":"valid"}'
+```
+
+Expect 402 and 201. The extra `amount` field is allowed. A request without a recognized card falls back to 400.
+
+## Check which rule won
+
+```sh
+npx stubd rules :2222
+npx stubd verify :2222 --rule r3 --times 1
+npx stubd requests :2222 --explain
+npx stubd stop :2222
+```
+
+Use the actual ID from registration. Verifying a rule works with capture off. Explanations show up to five rejected candidates in evaluation order, including those skipped before a fallback won. For example, `r3 JSON mismatch: $.card` identifies the failing field without showing the card value. Rules after the winner aren't evaluated. Use `--unmatched` to focus on requests with no winner. An explicit 400 or 404 fallback still counts as matched.
+
+## Combine conditions in a test
+
+The third argument describes the **request**. The second argument describes the **response**.
+
+```ts
+import assert from "node:assert/strict";
+import { stub } from "stubd";
+
+await using api = await stub();
+const declined = await api.post(
+  "/orders/:id/pay",
+  { status: 402, json: { error: "card_declined" } },
+  {
+    query: { mode: "test" },
+    headers: { "X-Version": "2" },
+    json: { card: "declined" },
+  },
+);
+const response = await fetch(api.url + "/orders/42/pay?mode=test", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "X-Version": "2" },
+  body: JSON.stringify({ card: "declined", amount: 100 }),
+});
+assert.equal(response.status, 402);
+await api.verify({ ruleId: declined.ruleId, times: 1 });
+```
+
+## Verify a field you didn't match on
+
+Enable capture **before** the action. Clear earlier requests first if you need a count for just this action.
+
+```ts
+import { stub } from "stubd";
+
+await using api = await stub();
+const route = await api.post("/orders", { status: 201 });
+await api.capture(true, { query: true, headers: ["X-Version"] });
+await fetch(route.url + "?mode=test", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "X-Version": "2" },
+  body: '{"amount":100}',
+});
+await api.verify({
+  path: "/orders",
+  query: { mode: "test" },
+  headers: { "X-Version": "2" },
+  json: { amount: 100 },
+  times: 1,
+});
+await api.capture(false);
+await api.clear();
+```
+
+See [which rule wins](/concepts/rules#which-rule-wins) and [what gets recorded](/reference/cli#what-gets-recorded).

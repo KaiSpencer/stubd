@@ -117,6 +117,36 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
     expect(toolSuccess(await call("clear", { port }))).toMatchObject({
       count: 2,
     });
+    const special = registration(
+      toolSuccess(
+        await call("stub", {
+          port,
+          method: "POST",
+          path: "/orders/:id",
+          match: {
+            query: { mode: "test" },
+            headers: { "X-Test": "yes" },
+            json: { card: "declined" },
+            priority: 1,
+          },
+          status: 402,
+        }),
+      ),
+    );
+    const payment = await fetch(
+      special.url.replace(":id", "42") + "?mode=test",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-test": "yes" },
+        body: '{"card":"declined"}',
+      },
+    );
+    expect(payment.status).toBe(402);
+    expect(
+      toolSuccess(
+        await call("verify", { port, ruleId: special.ruleId, times: 1 }),
+      ),
+    ).toMatchObject({ count: 1 });
     expect(disposal(toolSuccess(await call("stop", { port }))).action).toBe(
       "stopped",
     );

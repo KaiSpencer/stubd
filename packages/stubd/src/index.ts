@@ -3,6 +3,7 @@ import {
   ServerClosed,
   type Rule,
   type RequestFilter,
+  type CaptureOptions,
   type RecordedRequest,
   type History,
   type Verified,
@@ -14,7 +15,13 @@ import {
 } from "#model";
 import { Stubd, type Registration } from "./effect.js";
 
-export type { RequestFilter, RecordedRequest, History } from "#model";
+export type {
+  MatchOptions,
+  CaptureOptions,
+  RequestFilter,
+  RecordedRequest,
+  History,
+} from "#model";
 export { Http, Rule, Response } from "#model";
 import { routes, type Routes } from "./Routes.js";
 export interface StubServer
@@ -29,7 +36,10 @@ export interface StubServer
   readonly waitFor: (
     filter?: RequestFilter & { readonly timeoutMs?: number },
   ) => Promise<RecordedRequest>;
-  readonly capture: (enabled: boolean) => Promise<Capturing>;
+  readonly capture: (
+    enabled: boolean,
+    options?: CaptureOptions,
+  ) => Promise<Capturing>;
   readonly clear: () => Promise<Cleared>;
   readonly rules: () => Promise<Rules>;
   readonly url: ListenerUrl;
@@ -62,14 +72,15 @@ export function stub(port = 0): Promise<StubServer> {
           run(server.verify(filter)),
         waitFor: (filter?: RequestFilter & { readonly timeoutMs?: number }) =>
           run(server.waitFor(filter)),
-        capture: (enabled: boolean) => run(server.capture(enabled)),
+        capture: (enabled: boolean, options?: CaptureOptions) =>
+          run(server.capture(enabled, options)),
         clear: () => run(server.clear),
         rules: () => run(server.rules),
         port: server.port,
         use: (rule: Rule.Rule) => run(server.use(rule)),
         ...routes(
-          (_method, verb) => (path, response) =>
-            run(server[verb](path, response)),
+          (_method, verb) => (path, response, match) =>
+            run(server[verb](path, response, match)),
         ),
         close,
         [Symbol.asyncDispose]: close,

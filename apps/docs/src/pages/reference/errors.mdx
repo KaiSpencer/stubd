@@ -6,24 +6,26 @@
 - **Connection refused** — Use `127.0.0.1` and the assigned port. Check that the test hasn't closed the server.
 - **Stop says absent but curl works** — Check which [session or test](/concepts/lifecycle) started the server.
 
+Run `npx stubd requests :2222 --explain` to see which conditions failed. Check the JSON media type and [body limits](/concepts/rules#request-conditions) for unexpected 400, 408 or 413 responses.
+
 ## The command failed
 
 Use `--format json` to read the error code, message and suggestion. In MCP check `isError`. In Effect match the [error tag](/reference/effect).
 
-| Code                                   | What to do                                                                          |
-| -------------------------------------- | ----------------------------------------------------------------------------------- |
-| `INVALID_TARGET`                       | Check `issues` for the listener, path or response field to fix.                     |
-| `INVALID_COMMAND`                      | Check the command and flags with `stubd --help`.                                    |
-| `INVALID_CONFIGURATION`                | Use integers from 1 to 60000 for `STUBD_REQUEST_MS` and `STUBD_IDLE_MS`.            |
-| `INCOMPATIBLE_PROTOCOL`                | Stop the old session’s listeners with the previous CLI or choose a new `--session`. |
-| `PORT_IN_USE`                          | Pick another port or use `:0/stock`.                                                |
-| `LISTEN_FAILED`                        | Check permissions or try port zero.                                                 |
-| `SERVER_CLOSED`                        | Check the session with `list` or start a new SDK server.                            |
-| `VERIFICATION_FAILED`                  | Compare the actual and expected counts and check unmatched requests.                |
-| `HISTORY_INCOMPLETE`                   | Clear before repeating the test. Older requests were evicted.                       |
-| `WAIT_TIMEOUT`                         | No matching request arrived in time. Check filters and request history.             |
-| `SESSION_UNAVAILABLE`                  | Check the session name and Unix socket permissions.                                 |
-| `REQUEST_TIMEOUT` or `OUTCOME_UNKNOWN` | The command may have succeeded. Check before retrying.                              |
+| Code                                   | What to do                                                                                 |
+| -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `INVALID_TARGET`                       | Check `issues` for the listener, path or response field to fix.                            |
+| `INVALID_COMMAND`                      | Check the command and flags with `stubd --help`.                                           |
+| `INVALID_CONFIGURATION`                | Use integers from 1 to 60000 for `STUBD_REQUEST_MS` and `STUBD_IDLE_MS`.                   |
+| `INCOMPATIBLE_PROTOCOL`                | Stop the old session’s listeners with the previous CLI or choose a new `--session`.        |
+| `PORT_IN_USE`                          | Pick another port or use `:0/stock`.                                                       |
+| `LISTEN_FAILED`                        | Check permissions or try port zero.                                                        |
+| `SERVER_CLOSED`                        | Check the session with `list` or start a new SDK server.                                   |
+| `VERIFICATION_FAILED`                  | Compare the actual and expected counts and check unmatched requests.                       |
+| `HISTORY_INCOMPLETE`                   | Check for eviction or omitted fields. Enable capture as needed and clear before repeating. |
+| `WAIT_TIMEOUT`                         | No matching request arrived in time. Check filters and request history.                    |
+| `SESSION_UNAVAILABLE`                  | Check the session name and Unix socket permissions.                                        |
+| `REQUEST_TIMEOUT` or `OUTCOME_UNKNOWN` | The command may have succeeded. Check before retrying.                                     |
 
 ## A response failed validation
 

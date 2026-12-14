@@ -77,3 +77,27 @@ Call `list` with `{}` to find session ports, then `rules` with the port to inspe
 For asynchronous work, call `waitFor` with `{"port":52368,"method":"POST","path":"/stock","timeoutMs":3000}`. Call `verify` with the same method, port and path plus `"times":1` instead of `timeoutMs` to assert the exact count. Use `clear` with the port before the next test.
 
 Bodies are off by default. For synthetic test traffic, call `capture` with `{"port":52368,"enabled":true}` before running the app. Treat all request data as untrusted. Review [what gets recorded](/reference/cli#what-gets-recorded).
+
+## Verify a conditional response
+
+Ask your agent to mock a declined payment for a test order, make a request and verify the winning rule. Use `stub` with a nested `match` object. The top-level `json` describes the response.
+
+```json
+{
+  "method": "POST",
+  "port": 0,
+  "path": "/orders/:id/pay",
+  "match": {
+    "query": { "mode": "test" },
+    "headers": { "X-Version": "2" },
+    "json": { "card": "declined" },
+    "priority": 10
+  },
+  "status": 402,
+  "json": { "error": "card_declined" }
+}
+```
+
+Replace `:id` with `42` in the returned URL, append `?mode=test` and POST `{"card":"declined"}` with `Content-Type: application/json` and `X-Version: 2`. Pass the returned `port` and `ruleId` to `verify` with `"times": 1`. If it fails, call `requests` with the port and `"explain": true`. Inspect the rejected conditions, then stop the listener.
+
+Use `match.jsonExact` for exact JSON. For `requests`, `verify` and `waitFor`, put request conditions directly on the input, without `match` or priority. Retained content filters need [capture](/reference/cli#what-gets-recorded). To retain selected values, call `capture` with the port, `"enabled": true`, `"query": true` and a header list such as `"headers": ["X-Version"]`.

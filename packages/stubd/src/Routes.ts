@@ -1,8 +1,16 @@
-import { methods, type Method, type ResponseOptions } from "#model";
+import {
+  methods,
+  type Method,
+  type MatchOptions,
+  type ResponseOptions,
+} from "#model";
 
 type Verb = Lowercase<Method>;
 export type Routes<A> = Readonly<
-  Record<Verb, (path: string, response: ResponseOptions) => A>
+  Record<
+    Verb,
+    (path: string, response: ResponseOptions, match?: MatchOptions) => A
+  >
 >;
 
 // Object.fromEntries loses literal keys. Iterate the entire validated method

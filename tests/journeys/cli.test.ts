@@ -16,7 +16,7 @@ test("CLI idempotent cleanup and idle daemon shutdown", async () => {
   }
   await closed("http://127.0.0.1:" + port);
   expect((await cli.stop(port)).action).toBe("absent");
-  const path = socketDir + "/v3-" + cli.session + ".sock";
+  const path = socketDir + "/v4-" + cli.session + ".sock";
   for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
   expect(existsSync(path)).toBeFalse();
 }, 20000);
@@ -93,7 +93,7 @@ test("agent discovery and machine-readable invocation errors", async () => {
 test("a stale socket from a killed daemon is recoverable", async () => {
   const cli = shell();
   const p = cli.spawn("_daemon", cli.session);
-  const path = socketDir + "/v3-" + cli.session + ".sock";
+  const path = socketDir + "/v4-" + cli.session + ".sock";
   try {
     for (let i = 0; i < 120 && !existsSync(path); i++) await Bun.sleep(20);
     expect(existsSync(path)).toBeTrue();
@@ -288,4 +288,69 @@ test("inspect and verify a session through the CLI", async () => {
   expect(
     await cli.invoke(2, "requests", address, "--format", "json"),
   ).toMatchObject({ code: "SERVER_CLOSED" });
+}, 20000);
+
+test("CLI selects a payment rule, verifies it without capture and explains a miss", async () => {
+  const cli = shell();
+  const invoke = (...args: string[]) =>
+    cli.invoke(0, ...args, "--format", "json");
+  const rule = registration(
+    await invoke(
+      "post",
+      ":0/orders/:id/pay",
+      "--query",
+      "mode=test",
+      "--match-header",
+      "X-Mode: demo",
+      "--match-json",
+      '{"card":"declined"}',
+      "--status",
+      "402",
+      "--priority",
+      "10",
+    ),
+  );
+  const address = ":" + rule.port;
+  try {
+    const pay = (card: string) =>
+      fetch(rule.url.replace(":id", "42") + "?mode=test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Mode": "demo" },
+        body: JSON.stringify({ card }),
+      });
+    expect((await pay("declined")).status).toBe(402);
+    expect((await pay("sensitive")).status).toBe(404);
+    expect(
+      await invoke("verify", address, "--rule", rule.ruleId, "--times", "1"),
+    ).toMatchObject({ count: 1 });
+    const errors = await invoke(
+      "requests",
+      address,
+      "--unmatched",
+      "--explain",
+    );
+    expect(errors).toMatchObject({
+      requests: [{ explanations: ["r1 JSON mismatch: $.card"] }],
+    });
+    expect(JSON.stringify(errors)).not.toContain("sensitive");
+    await invoke("clear", address);
+    await invoke("capture", address, "on", "--query", "--header", "X-Mode");
+    await pay("declined");
+    expect(
+      await invoke(
+        "verify",
+        address,
+        "--query",
+        "mode=test",
+        "--match-header",
+        "x-mode: demo",
+        "--match-json-exact",
+        '{"card":"declined"}',
+        "--times",
+        "1",
+      ),
+    ).toMatchObject({ count: 1 });
+  } finally {
+    await cli.stop(rule.port);
+  }
 }, 20000);

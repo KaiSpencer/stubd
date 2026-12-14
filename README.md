@@ -29,8 +29,8 @@ npx stubd stop :2222
 ```
 
 Mock [seven HTTP methods](https://stubd.vercel.app/reference/cli) with JSON,
-text or empty responses, custom status codes and headers. Each rule matches
-one method and path on `127.0.0.1`. Unmatched requests return 404.
+text or empty responses, custom status codes and headers. [Match requests](https://stubd.vercel.app/guides/matching)
+by method, path parameters, query, headers or JSON body on `127.0.0.1`. Unmatched requests return 404.
 
 ## Connect a coding agent
 

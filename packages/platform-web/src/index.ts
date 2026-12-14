@@ -16,6 +16,7 @@ export const webAdapter = (origin: string, resolve: Resolve) => {
     return respond(
       yield* resolve({
         method: request.method,
+        headers: Object.fromEntries(request.headers),
         target: url.pathname + url.search,
       }),
     );
