@@ -109,6 +109,9 @@ try {
     resolve(cwd, "package.json"),
     '{"private":true,"type":"module"}',
   );
+  // Catch accidental external imports before installing the SDK dependencies.
+  copyFileSync("dist/package/cli.js", resolve(cwd, "cli.mjs"));
+  run(["node", "cli.mjs", "--version"], cwd);
   // Exercise the exact snippets readers copy against the installed tarball.
   const examples = ["consumer.mts"];
   for (const page of new Bun.Glob("apps/docs/src/pages/**/*.mdx").scanSync(
