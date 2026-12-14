@@ -1,7 +1,12 @@
 import { spawn } from "node:child_process";
 import { connect } from "node:net";
 import { Effect, FileSystem, Option, Schedule, Schema } from "effect";
-import { SessionUnavailable, SessionName, SocketPath } from "@stubd/core";
+import {
+  IncompatibleProtocol,
+  SessionUnavailable,
+  SessionName,
+  SocketPath,
+} from "@stubd/core";
 
 export const unavailable = () => new SessionUnavailable();
 export const available = (path: SocketPath) =>
@@ -41,6 +46,9 @@ const launch = (session: SessionName) =>
     });
   });
 
+// Bump this when the registration contract changes. Never send a mutation
+// to an incompatible daemon, even to discover whether it understands it.
+const protocolVersion = 2;
 export const socket = Effect.fn("Daemon.socket")(function* (name: string) {
   const session = yield* Schema.decodeUnknownEffect(SessionName)(name).pipe(
     Effect.mapError(unavailable),
@@ -57,7 +65,19 @@ export const socket = Effect.fn("Daemon.socket")(function* (name: string) {
     st.mode & 0o077
   )
     return yield* unavailable();
-  return { session, path: SocketPath.make(dir + "/v1-" + session + ".sock") };
+  const versioned = (version: number) =>
+    SocketPath.make(dir + "/v" + version + "-" + session + ".sock");
+  return { session, path: versioned(protocolVersion), legacy: versioned(1) };
+});
+
+export const discover = Effect.fn("Daemon.discover")(function* (name: string) {
+  const { session, path, legacy } = yield* socket(name).pipe(
+    Effect.mapError(unavailable),
+  );
+  const running = yield* available(path);
+  if (!running && (yield* available(legacy)))
+    return yield* new IncompatibleProtocol();
+  return { session, path, running };
 });
 
 export const prepare = Effect.fn("Process.prepare")(function* (

@@ -10,14 +10,21 @@
 
 Use `--format json` to read the error code, message and suggestion. In MCP check `isError`. In Effect match the [error tag](/reference/effect).
 
-| Code                                   | What to do                                                      |
-| -------------------------------------- | --------------------------------------------------------------- |
-| `INVALID_TARGET`                       | Check `issues`. Use `:2222/stock` for get and `:2222` for stop. |
-| `PORT_IN_USE`                          | Pick another port or use `:0/stock`.                            |
-| `LISTEN_FAILED`                        | Check permissions or try port zero.                             |
-| `SERVER_CLOSED`                        | Start a new SDK server.                                         |
-| `SESSION_UNAVAILABLE`                  | Check the session name and Unix socket permissions.             |
-| `REQUEST_TIMEOUT` or `OUTCOME_UNKNOWN` | The command may have succeeded. Check before retrying.          |
+| Code                                   | What to do                                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------------------- |
+| `INVALID_TARGET`                       | Check `issues` for the listener, path or response field to fix.                     |
+| `INVALID_COMMAND`                      | Check the command and flags with `stubd --help`.                                    |
+| `INVALID_CONFIGURATION`                | Use integers from 1 to 60000 for `STUBD_REQUEST_MS` and `STUBD_IDLE_MS`.            |
+| `INCOMPATIBLE_PROTOCOL`                | Stop the old session’s listeners with the previous CLI or choose a new `--session`. |
+| `PORT_IN_USE`                          | Pick another port or use `:0/stock`.                                                |
+| `LISTEN_FAILED`                        | Check permissions or try port zero.                                                 |
+| `SERVER_CLOSED`                        | Start a new SDK server.                                                             |
+| `SESSION_UNAVAILABLE`                  | Check the session name and Unix socket permissions.                                 |
+| `REQUEST_TIMEOUT` or `OUTCOME_UNKNOWN` | The command may have succeeded. Check before retrying.                              |
+
+## A response failed validation
+
+Each issue has a `code`, field `path`, `message` and `suggestion`. For example, `BODY_NOT_ALLOWED` means you supplied a body for HEAD or status 204, 205 or 304. Remove both body flags and pass an explicit status. For `RESERVED_HEADER`, remove the [transport-managed header](/concepts/rules#responses).
 
 ## A reply went missing
 

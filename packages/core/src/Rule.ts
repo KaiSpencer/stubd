@@ -1,6 +1,7 @@
 import { Function, type Pipeable, Schema as S } from "effect";
 import type { Draft } from "./Http.js";
-import { RuleData as Wire, type Behavior } from "./RuleData.js";
+import type { HttpResponse } from "./Behavior.js";
+import { Behavior, RuleData as Wire } from "./RuleData.js";
 
 // Schema.Class inherits pipe from Data.Class. Its encoded form contains
 // only the matcher and behavior, with no methods or platform objects.
@@ -19,12 +20,15 @@ export class Rule extends S.Class<Rule, Pipeable.Pipeable>("@stubd/Rule")(
 }
 
 export const respond: {
-  (behavior: Behavior): (draft: Draft) => Rule;
-  (draft: Draft, behavior: Behavior): Rule;
+  (response: HttpResponse): (draft: Draft) => Rule;
+  (draft: Draft, response: HttpResponse): Rule;
 } = Function.dual(
   2,
-  (draft: Draft, behavior: Behavior) =>
-    new Rule({ match: draft.match, behavior }),
+  (draft: Draft, response: HttpResponse) =>
+    new Rule({
+      match: draft.match,
+      behavior: Behavior.cases.Static.make({ response }),
+    }),
 );
 
 export type Encoded = typeof Wire.Encoded;

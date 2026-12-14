@@ -8,9 +8,11 @@ const cli = "apps/cli/src/main.ts";
 const sdk = ["packages/stubd/src/index.ts", "packages/stubd/src/effect.ts"];
 const declarations = [
   ...sdk,
+  "packages/stubd/src/Routes.ts",
   "packages/core/src/Model.ts",
   "packages/core/src/Matcher.ts",
   "packages/core/src/Behavior.ts",
+  "packages/core/src/ResponseInput.ts",
   "packages/core/src/Decision.ts",
   "packages/core/src/RuleData.ts",
   "packages/core/src/Rule.ts",

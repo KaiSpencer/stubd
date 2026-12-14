@@ -23,7 +23,9 @@ curl http://127.0.0.1:2222/stock  # sold-out
 npx stubd stop :2222
 ```
 
-stubd serves text for exact GET paths on `127.0.0.1`. Unmatched requests return 404.
+Mock [seven HTTP methods](https://stubd.vercel.app/reference/cli) with JSON,
+text or empty responses, custom status codes and headers. Each rule matches
+one method and path on `127.0.0.1`. Unmatched requests return 404.
 
 ## Connect a coding agent
 

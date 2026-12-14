@@ -8,12 +8,19 @@ import {
   ServerClosed,
   RequestTimeout,
   SessionUnavailable,
+  IncompatibleProtocol,
   OutcomeUnknown,
   ResponseBody,
   Path,
-  exactGet,
+  exactRule,
+  Method,
+  Stub,
+  Register,
+  responseIssue,
   RuleData,
   InvalidTarget,
+  IssueCode,
+  fieldIssue,
   Get,
   Stop,
   Registration,
@@ -28,6 +35,7 @@ export const Diagnostic = S.Union([
   S.Struct({ ...ListenFailed.fields, ...detail }),
   S.Struct({ ...ServerClosed.fields, ...detail }),
   S.Struct({ ...RequestTimeout.fields, ...detail }),
+  S.Struct({ ...IncompatibleProtocol.fields, ...detail }),
   S.Struct({ ...SessionUnavailable.fields, ...detail }),
   S.Struct({ ...OutcomeUnknown.fields, ...detail }),
 ]).pipe(S.toTaggedUnion("_tag"));
@@ -38,34 +46,65 @@ export const diagnostic = (error: Failure) =>
     suggestion: error.suggestion,
   });
 // Format paths without reflecting untrusted request values or response bodies.
+const isCode = S.is(IssueCode);
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1({
-  leafHook: (issue) =>
-    issue._tag === "MissingKey"
+  leafHook: (issue) => {
+    if (issue._tag === "InvalidValue" && isCode(issue.annotations?.message))
+      return issue.annotations.message;
+    return issue._tag === "MissingKey"
       ? "Required field"
       : issue._tag === "UnexpectedKey"
         ? "Unexpected field"
-        : "Invalid value",
-  checkHook: (issue) => issue.filter.annotations?.expected ?? "Invalid value",
+        : "Invalid value";
+  },
+  checkHook: (issue) => issue.filter.annotations?.expected,
 });
 export const invalid = (error: S.SchemaError) =>
   new InvalidTarget({
-    issues: formatIssues(error.issue).issues.map((i) => ({
-      path: (i.path ?? []).map(String),
-      message: i.message,
-    })),
+    issues: formatIssues(error.issue).issues.map((i) => {
+      const path = (i.path ?? []).map(String);
+      // Dynamic header and JSON keys can themselves contain supplied data.
+      const end = path.findIndex((k) => k === "headers" || k === "json");
+      const fields = end < 0 ? path : path.slice(0, end + 1);
+      if (isCode(i.message)) return fieldIssue(i.message, fields);
+      switch (fields.at(-1) ?? "") {
+        case "status":
+          return fieldIssue("INVALID_STATUS", fields);
+        case "headers":
+          return fieldIssue("INVALID_HEADER", fields);
+        case "json":
+          return fieldIssue("INVALID_JSON", fields);
+        default:
+          return fieldIssue("INVALID_FIELD", fields, i.message);
+      }
+    }),
   });
 const strict = { errors: "all", onExcessProperty: "error" } as const;
-const SdkGet = S.Struct({ path: Path, response: ResponseBody });
-export const decodeSdkGet = Effect.fnUntraced(function* (
+const SdkRule = S.Struct({
+  method: Method,
+  path: Path,
+  response: ResponseBody,
+}).check(
+  S.makeFilter(({ method, response }) => {
+    const issue = responseIssue({ ...response, method });
+    return issue === true
+      ? true
+      : { ...issue, path: ["response", ...issue.path] };
+  }),
+);
+export const decodeSdkRule = Effect.fnUntraced(function* (
+  method: Method,
   path: unknown,
   response: unknown,
 ) {
-  const input = yield* S.decodeUnknownEffect(SdkGet)(
-    { path, response },
+  const input = yield* S.decodeUnknownEffect(SdkRule)(
+    { method, path, response },
     strict,
   ).pipe(Effect.mapError(invalid));
-  return exactGet(input.path, input.response.text);
+  return exactRule(input.method, input.path, input.response);
 });
+export const decodeStub = (input: unknown) =>
+  S.decodeUnknownEffect(Stub)(input, strict).pipe(Effect.mapError(invalid));
 export const decodeRule = (input: unknown) =>
   S.decodeUnknownEffect(RuleData)(input, strict).pipe(Effect.mapError(invalid));
 export const decodeGet = (input: unknown) =>
@@ -90,21 +129,11 @@ export const stopTarget = Effect.fnUntraced(function* (raw: string) {
   return { port };
 });
 export const operations = {
-  get: {
-    description:
-      "Set a static GET response. Port 0 allocates an unused loopback port.",
-    payload: Get,
-    success: Registration,
-    error: StubdError,
-  },
-  stop: {
-    description: "Stop a listener owned by this session. Safe to repeat.",
-    payload: Stop,
-    success: Disposal,
-    error: S.Never,
-  },
+  get: { payload: Get, success: Registration, error: StubdError },
+  stub: { payload: Stub, success: Registration, error: StubdError },
+  stop: { payload: Stop, success: Disposal, error: S.Never },
 };
 export const Api = RpcGroup.make(
-  Rpc.make("get", operations.get),
+  Rpc.make("register", { ...operations.stub, payload: Register }),
   Rpc.make("stop", operations.stop),
 );

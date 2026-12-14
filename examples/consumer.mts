@@ -15,7 +15,31 @@ assert.equal(
   "updated",
 );
 assert.equal(await (await fetch(route.url)).text(), "world");
+const created = Http.post("/items").pipe(
+  Rule.respond(
+    Response.json({ id: 1 }).pipe(
+      Response.status(201),
+      Response.header("X-Id", "1"),
+    ),
+  ),
+);
+const post = await api.post("/items", {
+  status: 201,
+  json: { id: 1 },
+  headers: { "X-Id": "1" },
+});
+assert.equal((await api.use(created)).action, "unchanged");
+const reply = await fetch(post.url, { method: "POST", body: "ignored" });
+assert.equal(reply.status, 201);
+assert.equal(reply.headers.get("x-id"), "1");
+assert.deepEqual(await reply.json(), { id: 1 });
+await api.delete("/items", { status: 204 });
+assert.equal((await fetch(post.url, { method: "DELETE" })).status, 204);
 export async function checkInvalidRules() {
+  // @ts-expect-error text and JSON are mutually exclusive
+  await api.post("/items", { text: "", json: null });
+  // @ts-expect-error an empty response requires a status
+  await api.put("/items", {});
   // @ts-expect-error incomplete rules cannot be registered
   await api.use(draft);
   // @ts-expect-error a rule cannot be completed twice
@@ -23,7 +47,7 @@ export async function checkInvalidRules() {
   // @ts-expect-error wire data must be decoded before use
   await api.use(Rule.encode(rule));
 }
-await Effect.runPromise(
+const invalidIssues = await Effect.runPromise(
   Effect.scoped(
     Effect.gen(function* () {
       const server = yield* Stubd.make();
@@ -33,12 +57,47 @@ await Effect.runPromise(
         yield* Effect.promise(() => fetch(other.url).then((r) => r.text())),
         "world",
       );
+      const direct = Rule.respond(
+        Http.post("/items"),
+        Response.header(
+          Response.status(Response.json({ id: 1 }), 201),
+          "X-Id",
+          "1",
+        ),
+      );
+      yield* server.use(direct);
+      assert.equal(
+        (yield* server.post("/items", {
+          json: { id: 1 },
+          status: 201,
+          headers: { "x-id": "1" },
+        })).action,
+        "unchanged",
+      );
+      yield* server.use(
+        Rule.respond(Http.delete("/items"), Response.empty(204)),
+      );
+      const invalid = yield* server
+        .post("/items", { status: 204, json: null })
+        .pipe(Effect.flip);
+      assert.equal(invalid._tag, "InvalidTarget");
+      assert.equal(invalid.issues[0]?.code, "BODY_NOT_ALLOWED");
+      assert.deepEqual(invalid.issues[0]?.path, ["response", "json"]);
       const conflict = yield* Stubd.make(api.port).pipe(Effect.flip);
       assert.equal(conflict._tag, "PortInUse");
+      return invalid.issues;
     }),
   ),
 );
 
+await assert.rejects(api.post("/items", { status: 204, json: null }), {
+  _tag: "InvalidTarget",
+  issues: invalidIssues,
+});
+await assert.rejects(
+  api.get("/items", { text: "ok", headers: { "Content-Encoding": "gzip" } }),
+  { _tag: "InvalidTarget" },
+);
 const closing = api.close();
 assert.equal(closing, api[Symbol.asyncDispose]());
 await assert.rejects(api.get("/", { text: "late" }), { _tag: "ServerClosed" });

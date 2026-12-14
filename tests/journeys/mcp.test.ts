@@ -13,6 +13,11 @@ import { mcp } from "./mcp";
 import { closed } from "../contracts/http";
 import { shell } from "./shell";
 
+const invalidTarget = (text: string) => {
+  const error = Schema.decodeUnknownSync(Diagnostic)(JSON.parse(text));
+  if (error._tag !== "InvalidTarget") throw new Error("Expected InvalidTarget");
+  return error;
+};
 test("MCP discovery, real HTTP, structured failures and shared CLI ownership", async () => {
   const cli = shell({ STUBD_IDLE_MS: "60000" });
   await using _daemon = await ownDaemon(cli);
@@ -26,6 +31,34 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
     const bad = toolFailure(
       await call("get", { port: 0, path: "/../", text: "bad" }),
     );
+    const invalid = toolFailure(
+      await call("stub", {
+        method: "POST",
+        port: 0,
+        path: "/",
+        status: 204,
+        json: { secret: "private" },
+      }),
+    );
+    expect(invalid.isError).toBeTrue();
+    expect(invalidTarget(invalid.content[0].text).issues[0]).toMatchObject({
+      code: "BODY_NOT_ALLOWED",
+      path: ["json"],
+    });
+    const reserved = toolFailure(
+      await call("stub", {
+        port: 0,
+        path: "/",
+        method: "GET",
+        text: "private",
+        headers: { "Content-Encoding": "gzip" },
+      }),
+    );
+    expect(invalidTarget(reserved.content[0].text).issues[0]).toMatchObject({
+      code: "RESERVED_HEADER",
+      path: ["headers"],
+    });
+    expect(invalid.content[0].text).not.toContain("private");
     expect(JSON.parse(bad.content[0].text)).toMatchObject({
       _tag: "InvalidTarget",
       code: "INVALID_TARGET",
@@ -38,11 +71,7 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
       }),
     );
     expect(malformed.content[0].text).not.toContain("sensitive payload");
-    const error = Schema.decodeUnknownSync(Diagnostic)(
-      JSON.parse(malformed.content[0].text),
-    );
-    if (error._tag !== "InvalidTarget")
-      throw new Error("Expected InvalidTarget");
+    const error = invalidTarget(malformed.content[0].text);
     const paths = error.issues.map((issue) => issue.path[0]);
     for (const key of ["port", "path", "text", "extra"])
       expect(paths).toContain(key);

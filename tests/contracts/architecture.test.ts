@@ -49,7 +49,7 @@ for (const [directory, dependencies] of Object.entries(layers)) {
               .scanImports(source.replace(/^#!.*\n/, ""))
               .map((entry) => entry.path),
           ).toContain("./Operations");
-          expect(source, file).not.toMatch(/\bdecode(?:Get|Stop)\b/);
+          expect(source, file).not.toMatch(/\bdecode(?:Get|Stub|Stop)\b/);
         }
       }
     },
@@ -64,6 +64,7 @@ test("the engine bundles for browsers without the control plane or platform adap
     "Rule.ts",
     "Matcher.ts",
     "Behavior.ts",
+    "ResponseInput.ts",
     "Decision.ts",
     "Http.ts",
     "Response.ts",
@@ -76,6 +77,7 @@ test("the engine bundles for browsers without the control plane or platform adap
           "./RuleData.js",
           "./Matcher.js",
           "./Behavior.js",
+          "./ResponseInput.js",
           "./Decision.js",
           "./Http.js",
         ],

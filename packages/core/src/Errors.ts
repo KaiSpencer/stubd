@@ -1,6 +1,55 @@
 import { Schema as S } from "effect";
 
-export const Issue = S.Struct({ path: S.Array(S.String), message: S.String });
+export const IssueCode = S.Literals([
+  "INVALID_FIELD",
+  "INVALID_STATUS",
+  "INVALID_JSON",
+  "INVALID_HEADER",
+  "RESERVED_HEADER",
+  "BODY_NOT_ALLOWED",
+  "CONFLICTING_BODY_TYPES",
+  "MISSING_RESPONSE",
+]);
+export type IssueCode = typeof IssueCode.Type;
+export const Issue = S.Struct({
+  code: IssueCode,
+  path: S.Array(S.String),
+  message: S.String,
+  suggestion: S.String,
+});
+const guidance: Record<IssueCode, readonly [string, string]> = {
+  INVALID_FIELD: ["Invalid field.", "Check the input against stubd describe."],
+  INVALID_STATUS: ["Invalid HTTP status.", "Use an integer from 200 to 599."],
+  INVALID_JSON: ["Invalid JSON response.", "Supply a valid JSON value."],
+  INVALID_HEADER: [
+    "Invalid response header.",
+    "Use distinct HTTP names, single-line ASCII values and a nonempty Content-Type.",
+  ],
+  RESERVED_HEADER: [
+    "This header is managed by the transport or unsupported.",
+    "Remove the encoding, framing or connection header.",
+  ],
+  BODY_NOT_ALLOWED: [
+    "HEAD and HTTP 204, 205 and 304 require an empty response.",
+    "Remove the body or change the method or status.",
+  ],
+  CONFLICTING_BODY_TYPES: [
+    "A response cannot contain both text and JSON.",
+    "Supply either text or json.",
+  ],
+  MISSING_RESPONSE: [
+    "Missing response.",
+    "Supply text, json or a status for an empty response.",
+  ],
+};
+export const fieldIssue = (
+  code: IssueCode,
+  path: readonly string[],
+  detail?: string,
+) => {
+  const [message, suggestion] = guidance[code];
+  return Issue.make({ code, path, message: detail ?? message, suggestion });
+};
 export class InvalidTarget extends S.TaggedError<InvalidTarget>()(
   "InvalidTarget",
   {
@@ -9,12 +58,14 @@ export class InvalidTarget extends S.TaggedError<InvalidTarget>()(
   },
 ) {
   override get message() {
-    return "Expected a valid port and exact HTTP path.";
+    return "Invalid listener, HTTP route or response.";
   }
   get suggestion() {
-    return "Use :2222/hello or :0/hello for get and :2222 for stop.";
+    return "Check the field issues and run stubd describe for valid inputs.";
   }
 }
+export const invalidField = (code: IssueCode, field: string) =>
+  new InvalidTarget({ issues: [fieldIssue(code, [field])] });
 export class PortInUse extends S.TaggedError<PortInUse>()("PortInUse", {
   code: S.tag("PORT_IN_USE"),
   port: S.Int,
@@ -38,6 +89,19 @@ export class ListenFailed extends S.TaggedError<ListenFailed>()(
   }
   get suggestion() {
     return "Check permissions or use port 0.";
+  }
+}
+export class IncompatibleProtocol extends S.TaggedError<IncompatibleProtocol>()(
+  "IncompatibleProtocol",
+  {
+    code: S.tag("INCOMPATIBLE_PROTOCOL"),
+  },
+) {
+  override get message() {
+    return "This session is running an older daemon protocol.";
+  }
+  get suggestion() {
+    return "Stop its listeners with the previous CLI or choose a different --session.";
   }
 }
 export class SessionUnavailable extends S.TaggedError<SessionUnavailable>()(
@@ -99,6 +163,7 @@ export const StubdError = S.Union([
 ]);
 export type StubdError = typeof StubdError.Type;
 export const TransportFailure = S.Union([
+  IncompatibleProtocol,
   SessionUnavailable,
   RequestTimeout,
   OutcomeUnknown,

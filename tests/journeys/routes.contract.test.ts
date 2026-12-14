@@ -58,3 +58,66 @@ e2e("stopping the listener releases its port", {
     yield* http.expectClosed();
   },
 });
+
+e2e("GET, POST and PUT remain independent with incoming request bodies", {
+  via: "all",
+  test: function* ({ stub, http }) {
+    const path = "/items";
+    yield* stub.get(path, "list");
+    yield* http.request("HEAD", path).expect(404, "");
+    const created = {
+      status: 201,
+      json: { id: 1, labels: ["new", "🌍"] },
+      headers: { "X-Id": "abc", Location: "/items/1" },
+    };
+    expect((yield* stub.route("post", path, created)).action).toBe("created");
+    expect((yield* stub.route("post", path, created)).action).toBe("unchanged");
+    const headers = yield* http
+      .request("POST", path + "?ignored=yes", "incoming")
+      .expect(201, JSON.stringify(created.json));
+    expect(headers.get("content-type")).toBe("application/json");
+    expect(headers.get("x-id")).toBe("abc");
+    expect(headers.get("location")).toBe("/items/1");
+    yield* stub.route("put", path, { json: null });
+    yield* http.request("PUT", path, "replacement").expect(200, "null");
+    expect(
+      (yield* stub.route("post", path, { ...created, status: 202 })).action,
+    ).toBe("updated");
+    yield* http.request("POST", path).expect(202, JSON.stringify(created.json));
+    yield* http.get(path).expect(200, "list");
+  },
+});
+
+e2e(
+  "PATCH overrides headers while DELETE, HEAD and OPTIONS serve empty responses",
+  {
+    via: "all",
+    test: function* ({ stub, http }) {
+      const path = "/items";
+      yield* stub.route("patch", path, {
+        text: "limited",
+        status: 429,
+        headers: { "Retry-After": "30", "Content-Type": "text/custom" },
+      });
+      yield* stub.route("delete", path, { status: 204 });
+      yield* stub.route("head", path, {
+        status: 202,
+        headers: { "X-Test": "head" },
+      });
+      yield* stub.route("options", path, {
+        status: 200,
+        headers: { Allow: "GET, POST" },
+      });
+      const limited = yield* http.request("PATCH", path).expect(429, "limited");
+      expect(limited.get("retry-after")).toBe("30");
+      expect(limited.get("content-type")).toBe("text/custom");
+      yield* http.request("DELETE", path).expect(204, "");
+      expect(
+        (yield* http.request("HEAD", path).expect(202, "")).get("x-test"),
+      ).toBe("head");
+      expect(
+        (yield* http.request("OPTIONS", path).expect(200, "")).get("allow"),
+      ).toBe("GET, POST");
+    },
+  },
+);

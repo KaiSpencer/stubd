@@ -2,7 +2,13 @@ import { rejects } from "node:assert/strict";
 import { expect, test } from "bun:test";
 import { Deferred, Fiber, Effect, Layer, Schema } from "effect";
 import fc from "fast-check";
-import { Get, Path, target, decodeGet } from "../../packages/core/src";
+import {
+  Get,
+  exactRule,
+  Path,
+  target,
+  decodeGet,
+} from "../../packages/core/src";
 import { Session } from "../../packages/runtime/src";
 import { platform } from "../../packages/platform-bun/src";
 import { stub } from "../../packages/stubd/src";
@@ -54,10 +60,9 @@ test("constructing stop does nothing until executed, two concurrent registration
     Effect.scoped(
       Effect.gen(function* () {
         const s = yield* Session;
-        const { port, url } = yield* s.get({
+        const { port, url } = yield* s.register({
           port: 0,
-          path: Path.make("/"),
-          text: "x",
+          rule: exactRule("GET", Path.make("/"), { text: "x" }),
         });
         const stop = s.stop({ port });
         expect(yield* s.empty).toBeFalse();
@@ -68,7 +73,10 @@ test("constructing stop does nothing until executed, two concurrent registration
         expect(yield* s.empty).toBeTrue();
         const pair = yield* Effect.all(
           ["/a", "/b"].map((path) =>
-            s.get({ port, path: Path.make(path), text: path }),
+            s.register({
+              port,
+              rule: exactRule("GET", Path.make(path), { text: path }),
+            }),
           ),
           { concurrency: "unbounded" },
         );

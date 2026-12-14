@@ -26,7 +26,18 @@ The same URL now returns `sold-out`. Try [pointing your app at it](/guides/endpo
 curl -i http://127.0.0.1:2222/other
 ```
 
-Only `/stock` is registered. The `-i` flag shows the `404 Not Found` status even though the body is empty.
+Only `GET /stock` is registered. The `-i` flag shows the `404 Not Found` status even though the body is empty.
+
+## Accept a stock update
+
+Add a POST rule on the same path. The first command sets the response. The second sends a request to it.
+
+```sh
+npx stubd post :2222/stock --status 201 --json '{"id":42}' --header 'Location: /stock/42'
+curl -i -X POST http://127.0.0.1:2222/stock
+```
+
+Expect status `201`, a `Location` header and the JSON body `{"id":42}`. A GET still returns `sold-out`. The [two rules are independent](/concepts/rules).
 
 ## Stop the server
 

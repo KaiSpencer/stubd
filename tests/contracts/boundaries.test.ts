@@ -1,3 +1,4 @@
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { rejects } from "node:assert/strict";
 import { expect, test } from "bun:test";
 import { Cause, ConfigProvider, Effect, Fiber, Layer, Schema } from "effect";
@@ -162,7 +163,7 @@ test("listener URLs respect bound port and path constraints", () => {
 testEffect(
   "application operations reject invalid commands before dispatch and preserve domain failures",
   Layer.succeed(DaemonClient)({
-    get: ({ port }) => Effect.fail(new PortInUse({ port })),
+    register: ({ port }) => Effect.fail(new PortInUse({ port })),
     stop: ({ port }) =>
       Effect.succeed(Disposal.make({ port, action: "absent" })),
   }),
@@ -181,3 +182,72 @@ testEffect(
     expect((yield* Operations.stop({ port: 80 })).action).toBe("absent");
   }),
 );
+
+test("MCP discovery and decoding agree on methods, status, body and headers", () => {
+  const tool = tools.find((t) => t.name === "stub");
+  if (!tool) throw new Error("Missing stub tool");
+  const validate = new Ajv2020({ strictTypes: false }).compile(
+    tool.inputSchema,
+  );
+  const decode = Schema.decodeUnknownOption(operations.stub.payload);
+  for (const method of [
+    "GET",
+    "HEAD",
+    "POST",
+    "PATCH",
+    "PUT",
+    "DELETE",
+    "OPTIONS",
+    "TRACE",
+  ]) {
+    for (const status of [
+      undefined,
+      199,
+      200,
+      204,
+      205,
+      304,
+      429,
+      599,
+      600,
+      200.5,
+    ]) {
+      for (const body of [
+        {},
+        { json: null },
+        { text: "" },
+        { text: "ok", json: false },
+        { json: [1, { ok: true }] },
+        { json: "hi" },
+        { text: 2 },
+      ]) {
+        const input = {
+          method,
+          port: 0,
+          path: "/",
+          ...body,
+          ...(status === undefined ? {} : { status }),
+        };
+        expect(validate(input), JSON.stringify(input)).toBe(
+          decode(input, { onExcessProperty: "error" })._tag === "Some",
+        );
+      }
+    }
+  }
+  for (const headers of [
+    { "X-Item": "ok" },
+    { "bad name": "v" },
+    { "Content-Length": "123" },
+    { "TRANSFER-Encoding": "chunked" },
+    { "Content-Encoding": "gzip" },
+    { "X-Item": "one\r\ntwo" },
+    { "Content-Type": " \t " },
+    { "Content-Type": "application/custom" },
+    { X: false },
+  ]) {
+    const input = { method: "GET", port: 0, path: "/", json: null, headers };
+    expect(validate(input), JSON.stringify(input)).toBe(
+      decode(input, { onExcessProperty: "error" })._tag === "Some",
+    );
+  }
+});

@@ -1,8 +1,12 @@
 #!/usr/bin/env bun
-import { Config, Console, Effect } from "effect";
-import { Argument, Command, Flag, CliOutput } from "effect/cli";
+import { Cause, Config, Console, Effect, Option, Schema } from "effect";
+import { Argument, Command, Flag, CliOutput, CliError } from "effect/cli";
 import {
   stopTarget,
+  invalidField,
+  HeaderName,
+  methods,
+  type Method,
   target,
   type Registration,
   type Disposal,
@@ -30,25 +34,81 @@ const print = (result: Registration | Disposal, mode: string) =>
       ? JSON.stringify(result)
       : `${result.action} ${result._tag === "Registered" ? result.url : ":" + result.port}`,
   );
-const get = Command.make(
-  "get",
-  {
-    address: Argument.String("target"),
-    text: Flag.String("text"),
-    session,
-    format,
-  },
-  (o) =>
-    Effect.gen(function* () {
-      const input = yield* target(o.address);
-      const result = yield* Operations.get({ ...input, text: o.text });
-      yield* print(result, o.format);
-    }).pipe(Effect.provide(DaemonClient.layer(o.session))),
-).pipe(
-  Command.withDescription(
-    "Serve text on :port/path. Use :0 for an ephemeral port.",
+const parseJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Json),
+);
+const parseStatus = Schema.decodeUnknownEffect(
+  Schema.String.check(Schema.isPattern(/^[0-9]{3}$/u)).pipe(
+    Schema.decodeTo(Schema.FiniteFromString),
   ),
 );
+const parseFlag = <A>(
+  flag: Option.Option<string>,
+  parse: (value: string) => Effect.Effect<A, Schema.SchemaError>,
+  field: "json" | "status",
+) =>
+  Option.isSome(flag)
+    ? parse(flag.value).pipe(
+        Effect.mapError(() =>
+          invalidField(
+            field === "json" ? "INVALID_JSON" : "INVALID_STATUS",
+            field,
+          ),
+        ),
+      )
+    : Effect.succeed(undefined);
+const route = (method: Method) =>
+  Command.make(
+    method.toLowerCase(),
+    {
+      address: Argument.String("target"),
+      text: Flag.String("text").pipe(Flag.optional),
+      json: Flag.String("json").pipe(Flag.optional),
+      status: Flag.String("status").pipe(Flag.optional),
+      header: Flag.String("header").pipe(Flag.atLeast(0)),
+      session,
+      format,
+    },
+    (o) =>
+      Effect.gen(function* () {
+        const input = yield* target(o.address);
+        if (
+          Option.isNone(o.text) &&
+          Option.isNone(o.json) &&
+          Option.isNone(o.status)
+        )
+          return yield* new CliError.ValidationError({
+            message:
+              "Specify --text, --json or --status for an empty response.",
+          });
+        const headers = new Map<string, string>();
+        for (const line of o.header) {
+          const split = line.indexOf(":");
+          const rawName = line.slice(0, split);
+          const name = rawName.toLowerCase();
+          if (split < 1 || !Schema.is(HeaderName)(rawName) || headers.has(name))
+            return yield* invalidField("INVALID_HEADER", "headers");
+          headers.set(name, line.slice(split + 1));
+        }
+        const json = yield* parseFlag(o.json, parseJson, "json");
+        const status = yield* parseFlag(o.status, parseStatus, "status");
+        const result = yield* Operations.stub({
+          ...input,
+          method,
+          ...(Option.isSome(o.text) ? { text: o.text.value } : {}),
+          ...(json === undefined ? {} : { json }),
+          ...(status === undefined ? {} : { status }),
+          headers: Object.fromEntries(headers),
+        });
+        yield* print(result, o.format);
+      }).pipe(Effect.provide(DaemonClient.layer(o.session))),
+  ).pipe(
+    Command.withDescription(
+      "Serve " +
+        method +
+        " on :port/path. Use :0 for an ephemeral port. Supply --text, --json or just --status. Repeat --header 'Name: value' for distinct headers.",
+    ),
+  );
 const stop = Command.make(
   "stop",
   { address: Argument.String("target"), session, format },
@@ -60,7 +120,7 @@ const stop = Command.make(
 ).pipe(Command.withDescription("Release a listener by :port"));
 const root = Command.make("stubd").pipe(
   Command.withSubcommands([
-    get,
+    ...methods.map(route),
     stop,
     Command.make("describe", {}, () =>
       Console.log(
@@ -68,8 +128,7 @@ const root = Command.make("stubd").pipe(
           version,
           tools,
           cli: {
-            get: ["get", ":0/hello", "--text", "hello", "--format", "json"],
-            stop: ["stop", ":<port>", "--format", "json"],
+            ...Operations.examples,
             session:
               "Use STUBD_SESSION or --session to isolate a task. Stop each allocated port.",
           },
@@ -104,7 +163,19 @@ runMain(
         if (!error) return;
         process.exitCode = error._tag === "InternalError" ? 1 : 2;
         if (json) yield* Console.log(JSON.stringify(error));
-        else if (error._tag !== "InvalidCommand")
+        else if (error._tag === "InvalidTarget") {
+          for (const issue of error.issues)
+            yield* Console.error(
+              issue.code,
+              issue.path.join("."),
+              issue.message,
+              issue.suggestion,
+            );
+        } else if (
+          error._tag !== "InvalidCommand" ||
+          Option.getOrUndefined(Cause.findErrorOption(cause)) instanceof
+            CliError.ValidationError
+        )
           yield* Console.error(error.message, error.suggestion);
       }),
     ),

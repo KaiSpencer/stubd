@@ -20,6 +20,7 @@
     "@effect/tsgo": "0.74.1",
     "@types/bun": "1.4.5",
     "@types/node": "24",
+    "ajv": "8.20.0",
     "effect": "catalog:",
     "fast-check": "4",
     "stubd": "workspace:*",

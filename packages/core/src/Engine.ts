@@ -29,7 +29,8 @@ const unmatched = Object.freeze(Decision.cases.Unmatched.make({}));
 const key = (method: string, path: string) => method + " " + path;
 const index = Matcher.match({ Exact: ({ method, path }) => key(method, path) });
 const evaluate = Behavior.match({
-  Text: ({ text }) => Object.freeze(Decision.cases.Respond.make({ text })),
+  Static: ({ response }) =>
+    Object.freeze(Decision.cases.Respond.make({ response })),
 });
 type Rules = HashMap.HashMap<string, Behavior>;
 
@@ -44,11 +45,12 @@ const decide = (rules: Rules, request: RequestView): Decision => {
 const put = (rules: Rules, rule: RuleData): readonly [Change, Rules] => {
   const id = index(rule.match);
   const previous = HashMap.get(rules, id);
-  if (Option.isSome(previous) && Equal.equals(previous.value, rule.behavior))
+  const next = Object.freeze({ ...rule.behavior });
+  if (Option.isSome(previous) && Equal.equals(previous.value, next))
     return ["unchanged", rules];
   return [
     Option.isNone(previous) ? "created" : "updated",
-    HashMap.set(rules, id, Object.freeze({ ...rule.behavior })),
+    HashMap.set(rules, id, next),
   ];
 };
 

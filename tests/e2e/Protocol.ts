@@ -26,6 +26,7 @@ export const description = Schema.decodeUnknownSync(
     tools: Schema.Array(Schema.Struct({ name: Schema.String })),
     cli: Schema.Struct({
       get: Schema.Array(Schema.String),
+      post: Schema.Array(Schema.String),
       stop: Schema.Array(Schema.String),
     }),
   }),
@@ -34,7 +35,11 @@ export const listedTools = Schema.decodeUnknownSync(
   Schema.Struct({ tools: Schema.Array(Schema.Unknown) }),
 );
 export const failure = Schema.decodeUnknownSync(
-  Schema.Struct({ code: Schema.String, message: Schema.String }),
+  Schema.Struct({
+    code: Schema.String,
+    message: Schema.String,
+    suggestion: Schema.String,
+  }),
 );
 export const toolFailure = Schema.decodeUnknownSync(
   Schema.Struct({

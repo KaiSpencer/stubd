@@ -10,10 +10,30 @@ Returns `Promise<StubServer>`. The default opens an unused loopback port. Passin
 
 | Call                         | Returns                 | Behavior                            |
 | ---------------------------- | ----------------------- | ----------------------------------- |
-| `api.get(path, { text })`    | `Promise<Registration>` | Create or update an exact GET rule  |
+| `api.get(path, response)`    | `Promise<Registration>` | Create or update an exact GET rule  |
 | `api.use(rule)`              | `Promise<Registration>` | Register a completed rule           |
 | `api.close()`                | `Promise<void>`         | Release the listener and all routes |
 | `api[Symbol.asyncDispose]()` | `Promise<void>`         | Same cleanup as `close()`           |
+
+Use `get`, `post`, `put`, `patch`, `delete`, `head` or `options` with the same arguments. Pass `{ text: "available" }` for text or a JavaScript value in `json`. Both accept an optional numeric `status` and a `headers` object with string values. For an [empty response](/concepts/rules#responses), pass a status without a body, such as `{ status: 204 }`.
+
+Fetch defaults to GET, so specify the method when calling a POST route.
+
+```ts
+import assert from "node:assert/strict";
+import { stub } from "stubd";
+
+await using api = await stub();
+const route = await api.post("/stock", {
+  status: 201,
+  headers: { Location: "/stock/42" },
+  json: { id: 42 },
+});
+const reply = await fetch(route.url, { method: "POST" });
+assert.equal(reply.status, 201);
+assert.equal(reply.headers.get("location"), "/stock/42");
+assert.deepEqual(await reply.json(), { id: 42 });
+```
 
 A registration has `_tag: "Registered"`, `port`, the full route `url` and an `action` of `created`, `updated` or `unchanged`. Use `route.url` directly with Fetch. Use `api.url` for clients that append their own paths.
 
@@ -21,8 +41,9 @@ Repeated closes share a promise. Once closing starts, new registrations reject w
 
 ## Rule builders
 
-- `Http.get(path)` returns a draft.
-- `Response.text(text)` describes the response body.
+- `Http.get(path)` returns a draft. Each supported method has a corresponding builder.
+- `Response.text(text)`, `Response.json(value)` and `Response.empty(status = 200)` create responses.
+- Use `Response.status(code)` and `Response.header(name, value)` in a pipe, or pass the response as the first argument to either function.
 - `Rule.respond(draft, response)` completes the draft. The curried form `Rule.respond(response)` works in a pipe.
 - `Rule.encode(rule)` produces serializable data. `Rule.decode(data)` validates and restores it.
 

@@ -14,9 +14,11 @@ The default chooses a free port. The returned server exposes `port` and the base
 
 ## Server operations
 
-Both operations return `Effect.Effect<Registration, RuleError>`.
+The server supports `get`, `post`, `put`, `patch`, `delete`, `head` and `options` with the same [response options](/reference/javascript#server-methods) as the JavaScript SDK. All registration operations return `Effect.Effect<Registration, RuleError>`.
 
 - `yield* api.get("/stock", { text: "available" })` registers text directly.
+- `yield* api.post("/stock", { status: 201, json: { id: 42 } })` returns JSON to the client.
+- `yield* api.delete("/stock/42", { status: 204 })` registers an empty response.
 - `yield* api.use(rule)` installs a completed [rule](/concepts/rules) built with the exports from `stubd`.
 
 The `Registered` result carries the bound `port`, full route `url` and `action` (`created`, `updated` or `unchanged`).

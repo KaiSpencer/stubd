@@ -8,7 +8,7 @@ export const host = Effect.gen(function* () {
   const handle = yield* RpcServer.toHttpEffect(Api).pipe(
     Effect.provide(
       Layer.merge(
-        Api.toLayer({ get: session.get, stop: session.stop }),
+        Api.toLayer({ register: session.register, stop: session.stop }),
         RpcSerialization.layerJson,
       ),
     ),

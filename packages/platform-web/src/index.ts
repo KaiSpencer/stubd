@@ -4,7 +4,8 @@ import { Decision, type Resolve } from "@stubd/core/engine";
 // The host owns interception and fallback. Never clone or read the request
 // body, and give each match a fresh, independently consumable Fetch response.
 const respond = Decision.match({
-  Respond: ({ text }) => new Response(text),
+  Respond: ({ response: { status, headers, content: body } }) =>
+    new Response(body, { status, headers }),
   Unmatched: () => undefined,
 });
 export const webAdapter = (origin: string, resolve: Resolve) => {

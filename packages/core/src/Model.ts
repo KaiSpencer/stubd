@@ -2,7 +2,9 @@ import * as Http from "./Http.js";
 import * as Response from "./Response.js";
 import * as Rule from "./Rule.js";
 import { Schema as S } from "effect";
-import { Change, ResponseBody, Path } from "./RuleData.js";
+import { Change, Path, Method, RuleData } from "./RuleData.js";
+import { ResponseBody, validResponse } from "./ResponseInput.js";
+export * from "./ResponseInput.js";
 export * from "./RuleData.js";
 export * from "./Errors.js";
 export const Port = S.Int.check(
@@ -30,8 +32,16 @@ export type ListenerUrl = typeof ListenerUrl.Type;
 export const Get = S.Struct({
   port: RequestedPort,
   path: Path,
-  ...ResponseBody.fields,
+  text: S.String,
 });
+export const Stub = S.Struct({
+  port: RequestedPort,
+  path: Path,
+  method: Method,
+  ...ResponseBody.fields,
+}).check(validResponse);
+export const Register = S.Struct({ port: RequestedPort, rule: RuleData });
+export type Register = typeof Register.Type;
 export const Stop = S.Struct({ port: Port });
 export const Registration = S.TaggedStruct("Registered", {
   port: Port,
@@ -48,5 +58,5 @@ export type Registration = typeof Registration.Type;
 export type Disposal = typeof Disposal.Type;
 
 export { Http, Response, Rule };
-export const exactGet = (path: Path, text: string) =>
-  Rule.respond(Http.get(path), Response.text(text));
+export const exactRule = (method: Method, path: Path, response: ResponseBody) =>
+  Rule.respond(Http.exact(method)(path), Response.from(response));

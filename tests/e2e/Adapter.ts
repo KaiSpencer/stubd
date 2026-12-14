@@ -3,7 +3,12 @@ import { realpathSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, sep } from "node:path";
 import { strictEqual } from "node:assert";
-import type { Registration, RuleError } from "../../packages/core/src/Model";
+import type {
+  Registration,
+  RuleError,
+  Method,
+  ResponseOptions,
+} from "../../packages/core/src/Model";
 import { mcp } from "../journeys/mcp";
 import { ownDaemon } from "../journeys/daemon";
 import { shell } from "../journeys/shell";
@@ -26,10 +31,12 @@ function entry(name: string) {
   return file;
 }
 
+type Verb = Lowercase<Method>;
 export interface Stub {
-  readonly get: (
+  readonly route: (
+    verb: Verb,
     path: string,
-    text: string,
+    response: ResponseOptions,
   ) => Effect.Effect<Registration, RuleError>;
   readonly stop: () => Effect.Effect<void>;
 }
@@ -48,8 +55,8 @@ const sdk = Effect.fn("Driver.sdk")(function* (target: "js" | "effect") {
       (s) => Effect.promise(() => s.close()),
     ).pipe(Scope.provide(scope));
     return {
-      get: (path: string, text: string) =>
-        Effect.promise(() => server.get(path, { text })),
+      route: (verb: Verb, path: string, response: ResponseOptions) =>
+        Effect.promise(() => server[verb](path, response)),
       stop: () => stop,
     };
   }
@@ -58,7 +65,8 @@ const sdk = Effect.fn("Driver.sdk")(function* (target: "js" | "effect") {
   >(() => import(entry("stubd/effect")));
   const server = yield* Stubd.make().pipe(Scope.provide(scope));
   return {
-    get: (path: string, text: string) => server.get(path, { text }),
+    route: (verb: Verb, path: string, response: ResponseOptions) =>
+      server[verb](path, response),
     stop: () => stop,
   };
 });
@@ -88,13 +96,28 @@ const processDriver = Effect.fn("Driver.process")(function* (
   // and protect the single stdio request/reply stream without retrying it.
   const gate = yield* Semaphore.make(1);
   let port = 0;
-  const get = (path: string, text: string) =>
+  const route = (verb: Verb, path: string, response: ResponseOptions) =>
     Effect.promise(async () => {
-      const result = client
-        ? registration(
-            toolSuccess(await client.call("get", { port, path, text })),
-          )
-        : await cli.get(port, path, text);
+      const args = [verb, ":" + port + path, "--format", "json"];
+      if (response.text !== undefined) args.push("--text", response.text);
+      if (response.json !== undefined)
+        args.push("--json", JSON.stringify(response.json));
+      if (response.status !== undefined)
+        args.push("--status", String(response.status));
+      for (const [name, value] of Object.entries(response.headers ?? {}))
+        args.push("--header", name + ": " + value);
+      const result = registration(
+        client
+          ? toolSuccess(
+              await client.call("stub", {
+                port,
+                path,
+                method: verb.toUpperCase(),
+                ...response,
+              }),
+            )
+          : await cli.invoke(0, ...args),
+      );
       if (port) strictEqual(result.port, port);
       port = result.port;
       return result;
@@ -109,7 +132,7 @@ const processDriver = Effect.fn("Driver.process")(function* (
       strictEqual(result.port, port);
       strictEqual(result.action, "stopped");
     }).pipe((operation) => gate.withPermit(operation));
-  return { get, stop };
+  return { route, stop };
 });
 
 export const driverLayer = (target: Target) =>
@@ -120,7 +143,8 @@ export const driverLayer = (target: Target) =>
         return yield* processDriver(target);
       const api = yield* sdk(target);
       return Driver.of({
-        get: (path, text) => api.get(path, text).pipe(Effect.map(registration)),
+        route: (verb, path, response) =>
+          api.route(verb, path, response).pipe(Effect.map(registration)),
         stop: api.stop,
       });
     }),

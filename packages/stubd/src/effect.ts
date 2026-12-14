@@ -8,19 +8,15 @@ import type {
   RuleError,
   Port,
   ListenerUrl,
-  ResponseBody,
   Rule,
 } from "#model";
 export type { Registration, BindError, RuleError, StubdError } from "#model";
 
-export interface Server {
+import { routes, type Routes } from "./Routes.js";
+export interface Server extends Routes<Effect.Effect<Registration, RuleError>> {
   readonly port: Port;
   readonly url: ListenerUrl;
   readonly use: (rule: Rule.Rule) => Effect.Effect<Registration, RuleError>;
-  readonly get: (
-    path: string,
-    response: ResponseBody,
-  ) => Effect.Effect<Registration, RuleError>;
 }
 export const Stubd: {
   readonly make: (
@@ -30,6 +26,11 @@ export const Stubd: {
   make: (port = 0) =>
     makeServer(port).pipe(
       Effect.provide(platform),
-      Effect.map(({ port, url, get, use }) => ({ port, url, get, use })),
+      Effect.map(({ port, url, route, use }) => ({
+        port,
+        url,
+        use,
+        ...routes(route),
+      })),
     ),
 };
