@@ -1,0 +1,14 @@
+{
+  "name": "@stubd/core",
+  "version": "0.1.0-dev",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./model": "./src/Model.ts"
+  }
+}

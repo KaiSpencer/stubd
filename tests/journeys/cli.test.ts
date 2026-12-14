@@ -1,0 +1,113 @@
+import { test, expect } from "bun:test";
+import { existsSync } from "node:fs";
+import { shell } from "./shell";
+import { contract, closed } from "../contracts/http";
+
+test("CLI contract, idempotent cleanup and idle daemon shutdown", async () => {
+  const cli = shell();
+  let port = 0;
+  try {
+    await contract(async (path, text) => {
+      const result = await cli.get(port, path, text);
+      port = result.port;
+      return result;
+    });
+  } finally {
+    if (port) expect((await cli.stop(port)).action).toBe("stopped");
+  }
+  await closed("http://127.0.0.1:" + port);
+  expect((await cli.stop(port)).action).toBe("absent");
+  const path =
+    "/tmp/stubd-" + process.getuid!() + "/v1-" + cli.session + ".sock";
+  for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
+  expect(existsSync(path)).toBeFalse();
+}, 20000);
+test("two session launches cannot capture the same port", async () => {
+  const a = shell(),
+    b = shell();
+  const first = await a.get(0, "/a", "owner");
+  try {
+    const collision = await b.invoke(
+      2,
+      "get",
+      ":" + first.port + "/b",
+      "--text",
+      "stranger",
+      "--format",
+      "json",
+    );
+    expect(collision).toMatchObject({ code: "PORT_IN_USE" });
+    await b.stop(first.port);
+    expect(await (await fetch(first.url)).text()).toBe("owner");
+  } finally {
+    await a.stop(first.port);
+  }
+}, 15000);
+test("parallel first commands and independent listeners", async () => {
+  const cli = shell();
+  const results = await Promise.all([
+    cli.get(0, "/x", "one"),
+    cli.get(0, "/x", "two"),
+  ]);
+  try {
+    expect(results[0].port).not.toBe(results[1].port);
+    expect(
+      await Promise.all(
+        results.map((r) => fetch(r.url).then((res) => res.text())),
+      ),
+    ).toEqual(["one", "two"]);
+  } finally {
+    await Promise.all(results.map((r) => cli.stop(r.port)));
+  }
+}, 15000);
+test("agent discovery and machine-readable invocation errors", async () => {
+  const { invoke } = shell();
+  expect(
+    (await invoke(0, "describe")).tools.map((t: { name: string }) => t.name),
+  ).toEqual(["get", "stop"]);
+  const missing = await invoke(2, "get", ":0", "--format", "json");
+  expect(missing.code).toBe("INVALID_COMMAND");
+  expect(missing.message).toContain("--text");
+  expect(
+    (await invoke(2, "get", ":70000", "--text", "x", "--format=json")).code,
+  ).toBe("INVALID_TARGET");
+  expect((await invoke(2, "stop", ":0", "--format=json")).code).toBe(
+    "INVALID_TARGET",
+  );
+});
+
+test("a stale socket from a killed daemon is recoverable", async () => {
+  const cli = shell();
+  const p = cli.spawn("_daemon", cli.session);
+  const path =
+    "/tmp/stubd-" + process.getuid!() + "/v1-" + cli.session + ".sock";
+  try {
+    for (let i = 0; i < 120 && !existsSync(path); i++) await Bun.sleep(20);
+    expect(existsSync(path)).toBeTrue();
+  } finally {
+    p.kill("SIGKILL");
+    await p.exited;
+  }
+  const result = await cli.get(0, "/", "recovered");
+  try {
+    expect(await (await fetch(result.url)).text()).toBe("recovered");
+  } finally {
+    await cli.stop(result.port);
+  }
+}, 15000);
+
+test("an agent can use only describe examples to allocate, probe and clean up", async () => {
+  const { invoke, stop } = shell();
+  const { cli } = await invoke(0, "describe");
+  const result = await invoke(0, ...cli.get);
+  try {
+    expect(await (await fetch(result.url)).text()).toBe("hello");
+    const cleanup = cli.stop.map((token: string) =>
+      token.replace("<port>", String(result.port)),
+    );
+    expect((await invoke(0, ...cleanup)).action).toBe("stopped");
+    await closed(result.url);
+  } finally {
+    await stop(result.port);
+  }
+}, 15000);

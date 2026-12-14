@@ -1,0 +1,20 @@
+{
+  "name": "@stubd/cli",
+  "version": "0.1.0-dev",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "effect": "catalog:",
+    "@stubd/runtime": "workspace:*",
+    "@stubd/core": "workspace:*",
+    "@stubd/platform-node": "workspace:*",
+    "@stubd/platform-bun": "workspace:*"
+  },
+  "imports": {
+    "#platform": {
+      "bun": "@stubd/platform-bun",
+      "default": "@stubd/platform-node"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@stubd/platform-node",
+  "version": "0.1.0-dev",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "effect": "catalog:",
+    "@stubd/runtime": "workspace:*",
+    "@effect/platform-node": "catalog:"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

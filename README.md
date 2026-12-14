@@ -1,104 +1,71 @@
 # stubd
 
-**The other side of curl.**
+Give a local HTTP endpoint a response from your shell, coding agent, or test.
+This first slice serves static text for an exact GET path on IPv4 loopback.
 
-Give a local HTTP endpoint a response, point your app at it, then see exactly what it sent. Script two failures followed by a success, check whether a retry changed the payload, or wait for a webhook without writing a polling loop.
+## Try it from the checkout
 
-Local proof of concept built with Bun and Effect 4. No published package. [MIT](LICENSE).
-
-## Try it
-
-From this checkout, with Bun installed:
+Use the dated Bun canary in .bun-version. No global installation of stubd is needed.
 
 ```sh
 bun install --frozen-lockfile
-bun run build
-export PATH="$PWD/dist:$PATH"
-
-stubd get :2222/hello --text 'Hello world'
+export STUBD_SESSION=demo-$$
+bun run dev get :2222/hello --text 'hello' --format json
 curl http://127.0.0.1:2222/hello
-stubd requests
-stubd stop :2222
+bun run dev stop :2222 --format json
 ```
 
-The first route starts a background daemon. Repeat the command with a new response to change the live endpoint. The daemon exits shortly after its last listener stops.
-
-## Did the client retry the same payment?
-
-Run this in a fresh session on an unused port. The loop simulates a client that accidentally changes its idempotency key on the last retry.
-
-```sh
-export STUBD_SESSION="checkout-$$"
-stubd post :2222/payments --sequence 503,503,200
-for key in A A B; do
-  curl -s -o /dev/null -w '%{http_code}\n' \
-    -H "Idempotency-Key: $key" -d 'amount=20' http://127.0.0.1:2222/payments
-done
-
-stubd wait post :2222/payments --count 3 --timeout 10s
-stubd requests :2222/payments
-stubd diff 1 3
-stubd assert post :2222/payments --count 3 --same-header Idempotency-Key --same-body
-```
-
-The last command intentionally exits 1 with `idempotency-key changed on #3 compared with #1`. Run `stubd reset :2222`, repeat the loop with `A A A`, and rerun the assertion. It should pass. Finish with `stubd stop` and `unset STUBD_SESSION`.
-
-## Command guide
-
-| Task | Command |
-| --- | --- |
-| Return JSON | `stubd get :2222/users --json '[]'` |
-| Delay a UTF-8 text fixture | `stubd get :2222/users --file users.txt --delay 250ms` |
-| Disconnect once, then recover | `stubd post :2222/payments --sequence disconnect,201` |
-| View active routes | `stubd list` |
-| Get structured attempt summaries | `stubd requests :2222 --format json` |
-| Inspect header fingerprints | `stubd inspect 3` |
-| Check for unexpected traffic | `stubd assert delete :2222/users --count 0` |
-| Clear history and rewind sequences | `stubd reset :2222` |
-| Stop all listeners in a session | `stubd stop --session checkout` |
-
-Use `--session NAME` or `STUBD_SESSION` for parallel work. Each session owns its listeners. Choose distinct ports, or use `run` for automatic allocation.
-
-### Disposable runs
-
-```sh
-stubd run --post /payments=503,503,200 --env PAYMENTS_URL -- bun test
-```
-
-The child receives a loopback base URL and a unique `STUBD_SESSION`. It can call stubd to inspect its own traffic. The wrapper forwards SIGINT and SIGTERM, preserves child exit status and drops the listeners and journal on exit. It runs a trusted command with your ordinary privileges.
-
-### MCP
-
-Configure a stdio server using your absolute path to the compiled binary.
+For parallel tasks, use `:0/hello` to allocate a port. Read the returned
+`url` and `port`. Use that concrete port for subsequent edits and cleanup.
+Every request for port zero allocates another listener.
 
 ```json
-{
-  "mcpServers": {
-    "stubd": {
-      "command": "/absolute/path/to/dist/stubd",
-      "args": ["mcp", "--session", "checkout"]
-    }
-  }
-}
+{"_tag":"Registered","port":2222,"url":"http://127.0.0.1:2222/hello","action":"created"}
 ```
 
-Call `route` with `{"method":"POST","port":2222,"path":"/payments","sequence":[503,503,200]}`. Use `wait`, `assert`, `list`, `requests`, `inspect`, `diff`, `reset` and `stop` against that same session. The CLI can join with `--session checkout`. Closing MCP leaves interactive routes running until stopped. MCP accepts literal response data and cannot read fixture files or launch child commands.
+Reapplying a rule gives `unchanged` or `updated`. Queries are ignored.
+Trailing slashes matter. Unmatched methods and paths return 404. Use
+percent-encoded paths without dot segments. Stopping a port removes every
+route on that listener. Repeating stop returns `absent`.
 
-## What the checks mean
+## Agents
 
-- Exact method and path matching on IPv4 loopback. Query strings do not affect selection. Unmatched requests return 404. Sequence positions are reserved at arrival, before body completion and response delay. The final step repeats.
-- `wait` counts arrivals since reset, including earlier requests. It returns when at least the requested count arrives. `assert` checks the current snapshot. Wait for the client to exit before checking exact totals. Missing headers fail equality. Body checks compare SHA-256 of the complete bytes.
-- Each session retains the last 1,000 attempts across ports. Eviction marks the affected port and blocks exact checks until reset. IDs increase across resets during the lifetime of the daemon. The journal records server-side outcomes. A sent response does not prove the client received it.
-- Paths and header names are visible. Header values become session-keyed fingerprints. Only body digests, sizes and query presence are retained. Keep secrets out of paths and CLI arguments. Other local processes can reach loopback listeners. A private Unix socket carries control commands.
-- Use `--format json` for a result with `code`, `message` and optional `data`. Exit codes are 0 for success, 1 for a failed assertion or timeout and 2 for invalid input or unavailable evidence. The `run` wrapper passes through child output and status.
+Run `bun run dev describe` for JSON schemas and executable argument arrays.
+Use `--format json` for one result on stdout. Failures exit 2 with a code,
+message and suggestion. Configure an MCP stdio client with command `bun`
+and arguments `["/absolute/path/to/stubd/apps/cli/src/main.ts","mcp"]`.
+MCP exposes the same get and stop operations.
 
-## Development
+The CLI and MCP share a local daemon by session. Set `STUBD_SESSION` or pass
+`--session` (1–40 letters, digits, underscores or hyphens, default `default`).
+Give each task its own session and always stop its ports. The daemon exits
+after the last listener stops. Rules live in memory and survive client exit.
+Other processes on the machine can read the HTTP responses. Use synthetic data.
 
-```sh
-bun run check       # strict TypeScript
-bun test            # run from source
-bun run verify      # check, test source, build and test both local binaries
-bun run bench       # local process timings after verify
+## In tests
+
+The SDK owns its listener in process. It needs no daemon or project config.
+The local build provides `stubd` and `stubd/effect` via conditional exports.
+
+```ts
+import { stub } from "stubd"
+
+await using api = await stub()
+const route = await api.get("/hello", { text: "hello" })
+console.log(await (await fetch(route.url)).text())
 ```
 
-See [verification notes](VERIFICATION.md) and the [original plan](PLAN.md). This prototype targets local HTTP on Unix. Programmable handlers, MSW compatibility, proxying and recording remain follow-up work.
+```ts
+import { Effect } from "effect"
+import { Stubd } from "stubd/effect"
+
+const test = Effect.scoped(Effect.gen(function* () {
+  const api = yield* Stubd.make()
+  const route = yield* api.get("/hello", { text: "hello" })
+  return yield* Effect.promise(() => fetch(route.url).then(r => r.text()))
+}))
+```
+
+See [the consumer test](examples/consumer.mts) and [contributor guide](CONTRIBUTING.md).
+Local development only. The CLI uses Unix sockets. Windows support is unverified.
+MIT licensed.

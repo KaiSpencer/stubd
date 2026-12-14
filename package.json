@@ -1,29 +1,32 @@
 {
-  "name": "stubd",
-  "version": "0.1.0-dev",
+  "name": "stubd-workspace",
   "private": true,
-  "type": "module",
   "license": "MIT",
-  "description": "The other side of curl. Local HTTP stubs and retry inspection.",
-  "bin": {
-    "stubd": "src/cli.ts"
-  },
-  "scripts": {
-    "check": "tsc --noEmit",
-    "test": "bun test",
-    "build": "bun build --compile --outfile dist/stubd src/cli.ts",
-    "build:aot": "bun build --compile --aot --outfile dist/stubd-aot src/cli.ts",
-    "format": "prettier --write src test scripts package.json tsconfig.json",
-    "verify": "bun run check && bun test && bun run build && STUBD_BIN=dist/stubd bun test && bun run build:aot && STUBD_BIN=dist/stubd-aot bun test",
-    "bench": "bun scripts/bench.ts"
-  },
-  "dependencies": {
-    "@effect/platform-bun": "4.2.1",
-    "effect": "4.2.1"
+  "type": "module",
+  "packageManager": "bun@1.4.5-canary.20261214.1",
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
+    "catalog": {
+      "effect": "4.2.1",
+      "@effect/platform-bun": "4.2.1",
+      "@effect/platform-node": "4.2.1"
+    }
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
-    "prettier": "3.10.3",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "@types/node": "24",
+    "effect": "catalog:",
+    "fast-check": "4"
+  },
+  "scripts": {
+    "dev": "bun apps/cli/src/main.ts",
+    "verify": "bun scripts/Verify.ts",
+    "verify:changed": "bun scripts/Verify.ts --changed",
+    "build:local": "bun scripts/Build.ts",
+    "bench": "bun benchmarks/Smoke.ts"
   }
 }

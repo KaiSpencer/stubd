@@ -1,0 +1,15 @@
+{
+  "name": "@stubd/platform-bun",
+  "version": "0.1.0-dev",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "effect": "catalog:",
+    "@stubd/runtime": "workspace:*",
+    "@effect/platform-bun": "catalog:"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

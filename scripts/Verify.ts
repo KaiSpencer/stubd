@@ -1,0 +1,132 @@
+import { mkdtempSync, rmSync, copyFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve, dirname } from "node:path";
+import workspace from "../package.json";
+import assert from "node:assert/strict";
+
+const bun = process.execPath;
+const dry = process.argv.includes("--dry-run");
+const run = (
+  cmd: string[],
+  cwd = process.cwd(),
+  env: Record<string, string> = {},
+) => {
+  console.log(
+    "$",
+    cmd.map((s) => (s === bun ? "bun" : s)).join(" "),
+    env["STUBD_BIN"] ?? "",
+  );
+  if (dry) return;
+  const p = Bun.spawnSync(cmd, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  assert.equal(p.exitCode, 0, cmd.join(" "));
+};
+const files = [
+  "packages",
+  "apps",
+  "tests",
+  "scripts",
+  "benchmarks",
+  "examples",
+];
+run([
+  bun,
+  "fmt",
+  "--check",
+  ...files,
+  "package.json",
+  "tsconfig.json",
+  "tsconfig.base.json",
+]);
+run([bun, "lint", "--max-warnings=0", ...files]);
+run([bun, "check"]);
+for (const project of new Bun.Glob("{apps,packages}/*/tsconfig.json").scanSync(
+  ".",
+))
+  run([bun, "check", "-p", project]);
+run([bun, "test", "./tests"]);
+if (process.argv.includes("--changed")) {
+  const changes = Bun.spawnSync([
+    "git",
+    "status",
+    "--porcelain",
+    "--untracked-files=all",
+  ]);
+  assert.equal(changes.exitCode, 0);
+  const paths = changes.stdout
+    .toString()
+    .trimEnd()
+    .split("\n")
+    .map((line) => line.slice(3));
+  if (
+    paths.length &&
+    paths.every(
+      (path) => path.endsWith(".md") || path.startsWith("tests/contracts/"),
+    )
+  )
+    process.exit(0);
+}
+run([bun, "scripts/Build.ts"]);
+const journeys = (bin: string, extra: Record<string, string> = {}) =>
+  run([bun, "test", "./tests/journeys"], process.cwd(), {
+    STUBD_BIN: bin,
+    ...extra,
+  });
+journeys("dist/stubd");
+journeys("dist/stubd-aot");
+
+// Install outside the workspace. Missing exports or private dependencies must fail.
+const cwd = mkdtempSync(resolve(tmpdir(), "stubd-consumer-"));
+try {
+  await Bun.write(
+    resolve(cwd, "package.json"),
+    '{"private":true,"type":"module"}',
+  );
+  copyFileSync("examples/consumer.mts", resolve(cwd, "consumer.mts"));
+  run(
+    [
+      "npm",
+      "install",
+      "--ignore-scripts",
+      "--prefer-offline",
+      "--no-fund",
+      "--no-audit",
+      resolve("dist/stubd.tgz"),
+      "@types/node@24",
+      "effect@" + workspace.workspaces.catalog.effect,
+    ],
+    cwd,
+  );
+  run(
+    [
+      resolve("node_modules/.bin/tsc"),
+      "--ignoreConfig",
+      "--noEmit",
+      "--strict",
+      "--types",
+      "node",
+      "--target",
+      "esnext",
+      "--module",
+      "nodenext",
+
+      "consumer.mts",
+    ],
+    cwd,
+  );
+  run([bun, "consumer.mts"], cwd);
+  const node = Bun.spawnSync(["node", "-p", "process.execPath"])
+    .stdout.toString()
+    .trim();
+  const nodeEnv = { PATH: dirname(node) + ":/usr/bin:/bin" };
+  run([node, "consumer.mts"], cwd, nodeEnv);
+  journeys(resolve(cwd, "node_modules/.bin/stubd"), {
+    STUBD_TEST_PATH: nodeEnv.PATH,
+  });
+} finally {
+  rmSync(cwd, { recursive: true, force: true });
+}

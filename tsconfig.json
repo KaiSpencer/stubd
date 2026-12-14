@@ -1,13 +1,12 @@
 {
-  "compilerOptions": {
-    "target": "ESNext",
-    "module": "Preserve",
-    "moduleResolution": "bundler",
-    "types": ["bun"],
-    "strict": true,
-    "skipLibCheck": true,
-    "noEmit": true,
-    "verbatimModuleSyntax": true
-  },
-  "include": ["src", "test", "scripts"]
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["bun"] },
+  "include": [
+    "apps/*/src",
+    "packages/*/src",
+    "tests",
+    "scripts",
+    "benchmarks",
+    "evals"
+  ]
 }
