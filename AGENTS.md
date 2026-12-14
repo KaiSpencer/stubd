@@ -30,3 +30,10 @@ tests/journeys. Run `bun run verify` before handing back changes.
 - Test timing with TestClock and ordering with Deferred. Include cancellation
   during acquisition and finalization. Use Bun tests and the scoped testEffect
   helper. Verify discovery, errors and cleanup through real process journeys.
+
+## Adapter boundaries
+
+Keep @stubd/core/engine independent of transports, RPC, ports and sessions.
+Select the target before calling resolve. The host decides what to do with
+Unmatched. An engine failure must never authorize a network request.
+See CONTRIBUTING.md and tests/contracts/engine.test.ts before adding adapters.

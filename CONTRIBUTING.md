@@ -24,8 +24,8 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
 
 1. **core** owns the schema model, strict decoders and RPC contract. A requested
    port may be zero. Registered ports are branded and always positive.
-2. **runtime** uses the Effect HTTP server interface. Each listener owns an
-   immutable route map in a Ref. Session.layer serializes listener changes
+2. **runtime** binds one scoped engine to each standalone HTTP listener.
+   Session.layer serializes listener changes
    with one semaphore. Waiting for ownership and binding remain interruptible.
    Publishing an acquired listener and retiring a stopped one are protected
    from interruption. A child scope owns each listener. Port zero has no stable
@@ -44,6 +44,36 @@ Add behavior to the shared HTTP contract first. Exercise invalid input and
 ownership independently, then run the process journeys. The discovery journey
 executes the CLI examples returned by describe without an LLM. See AGENTS.md
 for the pinned read-only Effect reference.
+
+## Rule engine and adapters
+
+Start with [Rules](packages/core/src/Rules.ts), [Engine](packages/core/src/Engine.ts)
+and the [two-adapter contract](tests/contracts/engine.test.ts). The internal
+`@stubd/core/engine` entry bundles for browsers without the CLI, RPC or HTTP
+server. It has no public package stability commitment.
+
+- **Choose a target first.** The CLI and RPC get command includes a requested
+  port. Session uses it to find or create a listener, then registers a GetRule
+  containing only path and text. A future interceptor should select an engine
+  by the allowed origin before matching, including scheme and effective port.
+  Identical paths on different origins must remain independent.
+- **Resolve in the request path.** Effect Scope owns the engine. The owner
+  keeps register and gives adapters only resolve. Supply method and the encoded
+  path plus query. The engine decides exact matching and idempotent replacement.
+  It does no network I/O. The daemon receives control operations only.
+- **Interpret the decision.** Respond carries data the adapter can turn into
+  its native response. Unmatched conveys no permission to contact an upstream.
+  The standalone [HTTP adapter](packages/runtime/src/HttpAdapter.ts) returns
+  404. A selective host may continue its own request. EngineClosed is a
+  failure and must never trigger forwarding. If explicit bypass rules become
+  necessary, give them a distinct decision so a typo cannot enable forwarding.
+
+A future MSW integration can wrap resolve in a handler and let MSW retain
+ownership of request interception, handler ordering and passthrough. Keep
+host-specific objects, callbacks and streams in that adapter. A bridge in a
+different process would need an explicit synchronization protocol for live
+updates. The current test shares an engine in process and uses standard Fetch
+objects. It neither depends on MSW nor implements that protocol.
 
 ## Failure and time testing
 

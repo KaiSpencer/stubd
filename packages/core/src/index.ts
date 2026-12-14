@@ -4,6 +4,8 @@ import {
   Failure,
   Issue,
   ResponseBody,
+  Path,
+  GetRule,
   InvalidTarget,
   Get,
   Stop,
@@ -47,10 +49,17 @@ export const invalid = (error: S.SchemaError) =>
     })),
   });
 const strict = { errors: "all", onExcessProperty: "error" } as const;
-export const decodeBody = (input: unknown) =>
-  S.decodeUnknownEffect(ResponseBody)(input, strict).pipe(
-    Effect.mapError(invalid),
-  );
+const SdkGet = S.Struct({ path: Path, response: ResponseBody });
+export const decodeSdkGet = Effect.fnUntraced(function* (
+  path: unknown,
+  response: unknown,
+) {
+  const input = yield* S.decodeUnknownEffect(SdkGet)(
+    { path, response },
+    strict,
+  ).pipe(Effect.mapError(invalid));
+  return GetRule.make({ path: input.path, text: input.response.text });
+});
 export const decodeGet = (input: unknown) =>
   S.decodeUnknownEffect(Get)(input, strict).pipe(Effect.mapError(invalid));
 export const decodeStop = (input: unknown) =>
@@ -72,16 +81,6 @@ export const stopTarget = Effect.fnUntraced(function* (raw: string) {
   );
   return yield* decodeStop({ port });
 });
-export const change = (
-  previous: string | undefined,
-  next: string,
-): Registration["action"] =>
-  previous === undefined
-    ? "created"
-    : previous === next
-      ? "unchanged"
-      : "updated";
-
 export const operations = {
   get: {
     description:

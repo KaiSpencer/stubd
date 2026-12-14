@@ -1,10 +1,8 @@
-import { Effect, HashMap, Option, Ref, Schema } from "effect";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import { Effect, Schema } from "effect";
+import * as Engine from "@stubd/core/engine";
 import {
-  change,
-  decodeGet,
+  decodeSdkGet,
   invalid,
-  decodeBody,
   ListenerUrl,
   ListenFailed,
   Port,
@@ -12,9 +10,9 @@ import {
   Registration,
   RequestedPort,
   ServerClosed,
-  type Path,
   type ResponseBody,
 } from "@stubd/core";
+import { httpAdapter } from "./HttpAdapter";
 import { Transport } from "./Transport";
 
 const occupied = Schema.is(
@@ -38,52 +36,23 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
     server.address.port,
   ).pipe(Effect.mapError(() => new ListenFailed({ port: input })));
   const url = ListenerUrl.make(`http://127.0.0.1:${port}`);
-  const routes = yield* Ref.make(Option.some(HashMap.empty<string, string>()));
-  yield* Effect.addFinalizer(() => Ref.set(routes, Option.none()));
-  yield* server.serve(
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      if (request.method !== "GET")
-        return HttpServerResponse.empty({ status: 404 });
-      const [path = ""] = request.url.split("?", 1);
-      return Option.match(
-        Option.flatMap(yield* Ref.get(routes), (map) => HashMap.get(map, path)),
-        {
-          onSome: (text) => HttpServerResponse.text(text),
-          onNone: () => HttpServerResponse.empty({ status: 404 }),
-        },
-      );
-    }),
-  );
-  const register = Effect.fnUntraced(function* (path: Path, text: string) {
-    const result = yield* Ref.modify(routes, (state) => {
-      if (Option.isNone(state))
-        return [Option.none<Registration>(), state] as const;
-      const action = change(
-        Option.getOrUndefined(HashMap.get(state.value, path)),
-        text,
-      );
-      return [
-        Option.some(
-          Registration.make({
-            port,
-            url: ListenerUrl.make(url + path),
-            action,
-          }),
-        ),
-        Option.some(HashMap.set(state.value, path, text)),
-      ] as const;
+  const engine = yield* Engine.make;
+  yield* server.serve(httpAdapter(engine.resolve));
+  const register = Effect.fnUntraced(function* (rule: Engine.GetRule) {
+    const action = yield* engine
+      .register(rule)
+      .pipe(Effect.mapError(() => new ServerClosed()));
+    return Registration.make({
+      port,
+      url: ListenerUrl.make(url + rule.path),
+      action,
     });
-    if (Option.isNone(result)) return yield* new ServerClosed();
-    return result.value;
   });
   const get = Effect.fn("Server.get")(function* (
     path: string,
     response: ResponseBody,
   ) {
-    const body = yield* decodeBody(response);
-    const rule = yield* decodeGet({ port, path, ...body });
-    return yield* register(rule.path, rule.text);
+    return yield* register(yield* decodeSdkGet(path, response));
   });
   return { port, url, get, register };
 });

@@ -6,6 +6,12 @@ import manifest from "../packages/stubd/package.json";
 const out = resolve("dist/package");
 const cli = "apps/cli/src/main.ts";
 const sdk = ["packages/stubd/src/index.ts", "packages/stubd/src/effect.ts"];
+const declarations = [
+  ...sdk,
+  "packages/core/src/Model.ts",
+  "packages/core/src/Rules.ts",
+  "packages/core/src/Errors.ts",
+];
 function run(args: string[], cwd = process.cwd()) {
   const result = Bun.spawnSync([process.execPath, ...args], {
     cwd,
@@ -29,9 +35,7 @@ for (const target of ["node", "bun"]) {
 }
 run([
   "build",
-  ...sdk,
-  "packages/core/src/Model.ts",
-  "packages/core/src/Errors.ts",
+  ...declarations,
   "--target=node",
   "--packages",
   "external",
@@ -40,12 +44,8 @@ run([
   "dist/decl",
 ]);
 // Preserve the relative imports Bun emits between the SDK and its schema types.
-for (const file of [
-  "stubd/src/index",
-  "stubd/src/effect",
-  "core/src/Model",
-  "core/src/Errors",
-]) {
+for (const source of declarations) {
+  const file = source.slice("packages/".length, -".ts".length);
   const dest = out + "/types/" + file + ".d.ts";
   await Bun.write(dest, Bun.file("dist/decl/" + file + ".d.ts"));
 }

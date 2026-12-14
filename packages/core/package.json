@@ -9,6 +9,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./engine": "./src/Engine.ts",
     "./model": "./src/Model.ts"
   }
 }

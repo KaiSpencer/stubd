@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
 import { Deferred, Fiber, Effect, Schema } from "effect";
 import fc from "fast-check";
-import { change, Get, Path, target, decodeGet } from "../../packages/core/src";
+import { Get, Path, target, decodeGet } from "../../packages/core/src";
 import { Session } from "../../packages/runtime/src";
 import { platform } from "../../packages/platform-bun/src";
 import { stub } from "../../packages/stubd/src";
 import { Stubd } from "../../packages/stubd/src/effect";
 import { contract, closed } from "./http";
 
-test("target and path round trip, registration is idempotent", () => {
+test("target and path round trip", () => {
   fc.assert(
     fc.property(
       fc.integer({ min: 0, max: 65535 }),
@@ -20,7 +20,6 @@ test("target and path round trip, registration is idempotent", () => {
           path,
         });
         expect(Schema.is(Get)({ port, path, text })).toBeTrue();
-        expect(change(text, text)).toBe("unchanged");
       },
     ),
     { numRuns: 250 },

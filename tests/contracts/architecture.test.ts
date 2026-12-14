@@ -51,3 +51,22 @@ for (const [directory, dependencies] of Object.entries(layers)) {
     },
   );
 }
+
+test("the engine bundles for browsers without the control plane or platform adapters", async () => {
+  const root = "packages/core/src";
+  for (const file of ["Engine.ts", "Rules.ts"]) {
+    const source = await Bun.file(root + "/" + file).text();
+    for (const { path } of ts.scanImports(source)) {
+      expect(["effect", "./Rules.js"], file + " imports " + path).toContain(
+        path,
+      );
+    }
+  }
+  const result = await Bun.build({
+    entrypoints: [root + "/Engine.ts"],
+    target: "browser",
+    throw: false,
+  });
+  expect(result.success, result.logs.join("\n")).toBeTrue();
+  expect(ts.scanImports(await result.outputs[0]!.text())).toEqual([]);
+});

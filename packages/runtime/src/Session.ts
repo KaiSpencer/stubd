@@ -12,6 +12,7 @@ import {
 import {
   Disposal,
   type Get,
+  GetRule,
   type Port,
   type Registration,
   type Stop,
@@ -43,28 +44,26 @@ export class Session extends Context.Service<
       const lock = yield* Semaphore.make(1);
       // Waiting for the permit and binding are interruptible. Once acquired,
       // publish the listener or close its scope before delivering cancellation.
-      const get = (rule: Get) =>
+      const get = ({ port, path, text }: Get) =>
         lock.withPermit(
           Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
+              const rule = GetRule.make({ path, text });
               const map = yield* Ref.get(listeners);
-              if (rule.port !== 0) {
-                const entry = HashMap.get(map, rule.port);
+              if (port !== 0) {
+                const entry = HashMap.get(map, port);
                 if (Option.isSome(entry))
-                  return yield* entry.value.server.register(
-                    rule.path,
-                    rule.text,
-                  );
+                  return yield* entry.value.server.register(rule);
               }
               const scope = yield* Scope.fork(parent);
               return yield* Effect.gen(function* () {
                 const server = yield* restore(
-                  makeServer(rule.port).pipe(
+                  makeServer(port).pipe(
                     Effect.provideService(Transport, transport),
                     Scope.provide(scope),
                   ),
                 );
-                const result = yield* server.register(rule.path, rule.text);
+                const result = yield* server.register(rule);
                 yield* Ref.set(
                   listeners,
                   HashMap.set(map, server.port, { scope, server }),
