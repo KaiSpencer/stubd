@@ -75,7 +75,8 @@ def trial():
             )
             prompt = (
                 f"Use the stubd MCP tool to mock GET /stock on port {port} "
-                "with the exact plain text body available. Leave it running. "
+                'with response body exactly "available" (one word, no quotes or newline). '
+                "Leave it running. "
                 "After registering it reply only DONE."
             )
             start = time.monotonic()
@@ -98,6 +99,16 @@ def trial():
                 }
             events = [json.loads(line) for line in output.splitlines()]
             calls = [e["part"] for e in events if e["type"] == "tool_use"]
+            matches = []
+            for call in calls:
+                args = call["state"].get("input", {})
+                matches.append(
+                    {
+                        "port": args.get("port") == port,
+                        "path": args.get("path") == "/stock",
+                        "text": args.get("text") == "available",
+                    }
+                )
             errors = [e for e in events if e["type"] == "error"]
             if errors or proc.returncode:
                 print("OpenCode error", errors[:1], proc.returncode, flush=True)
@@ -123,6 +134,7 @@ def trial():
                 "status": status,
                 "seconds": round(time.monotonic() - start, 2),
                 "calls": len(calls),
+                "matches": matches,
             }
         finally:
             daemon.terminate()
