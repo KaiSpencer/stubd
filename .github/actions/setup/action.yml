@@ -1,6 +1,9 @@
 name: Install stubd toolchain
 description: Install Node, verify the dated Bun binary and restore download caches
 inputs:
+  install:
+    description: Install workspace dependencies after configuring Bun
+    default: 'true'
   node:
     description: Node major version
     default: '26'
@@ -20,6 +23,8 @@ runs:
           ~/.npm/_cacache
           ~/.bun/install/cache
         key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-${{ hashFiles('.bun-version', 'bun.lock') }}
+        restore-keys: |
+          downloads-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-
     - shell: bash
       env:
         CHANNEL: ${{ inputs.bun }}
@@ -35,4 +40,5 @@ runs:
         fi
         echo "$bin" >> "$GITHUB_PATH"
     - shell: bash
+      if: inputs.install == 'true'
       run: bun install --frozen-lockfile
