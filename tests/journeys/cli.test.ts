@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { Diagnostic } from "../../packages/core/src";
 import { test, expect } from "bun:test";
 import { existsSync } from "node:fs";
+import { ownDaemon } from "./daemon";
 import { shell, socketDir } from "./shell";
 import { closed } from "../contracts/http";
 
@@ -110,27 +111,23 @@ test("a stale socket from a killed daemon is recoverable", async () => {
 }, 15000);
 
 test("an agent can use only describe examples to allocate, probe and clean up", async () => {
-  const { invoke, stop } = shell();
+  const session = shell({ STUBD_IDLE_MS: "60000" });
+  await using _daemon = await ownDaemon(session);
+  const { invoke, stop } = session;
   const { cli } = description(await invoke(0, "describe"));
   const post = registration(await invoke(0, ...cli.post));
-  try {
-    const reply = await fetch(post.url, { method: "POST", body: "incoming" });
-    expect(reply.status).toBe(201);
-    expect(await reply.json()).toEqual({ id: 1 });
-  } finally {
-    await stop(post.port);
-  }
+  const reply = await fetch(post.url, { method: "POST", body: "incoming" });
+  expect(reply.status).toBe(201);
+  expect(await reply.json()).toEqual({ id: 1 });
+  await stop(post.port);
+
   const result = registration(await invoke(0, ...cli.get));
-  try {
-    expect(await (await fetch(result.url)).text()).toBe("hello");
-    const cleanup = cli.stop.map((token: string) =>
-      token.replace("<port>", String(result.port)),
-    );
-    expect(disposal(await invoke(0, ...cleanup)).action).toBe("stopped");
-    await closed(result.url);
-  } finally {
-    await stop(result.port);
-  }
+  expect(await (await fetch(result.url)).text()).toBe("hello");
+  const cleanup = cli.stop.map((token: string) =>
+    token.replace("<port>", String(result.port)),
+  );
+  expect(disposal(await invoke(0, ...cleanup)).action).toBe("stopped");
+  await closed(result.url);
 }, 15000);
 
 test("JSON failures preserve issue paths, reject ambiguous URLs and omit payloads", async () => {
