@@ -1,0 +1,48 @@
+# CLI quickstart
+
+With Node.js and npm installed, open a terminal. Prefer to use a coding agent? [Start with MCP](/guides/agents).
+
+## Mock a response
+
+```sh
+npx stubd get :2222/stock --text available
+curl http://127.0.0.1:2222/stock
+```
+
+Accept the npm prompt on first use. You should see `available`. The endpoint stays up after the command exits.
+
+## Change it
+
+```sh
+npx stubd get :2222/stock --text sold-out
+curl http://127.0.0.1:2222/stock
+```
+
+The same URL now returns `sold-out`. Try [pointing your app at it](/guides/endpoint).
+
+## Check an unmatched path
+
+```sh
+curl -i http://127.0.0.1:2222/other
+```
+
+Only `GET /stock` is registered. The `-i` flag shows the `404 Not Found` status even though the body is empty.
+
+## Accept a stock update
+
+Add a POST rule on the same path. The first command sets the response. The second sends a request to it.
+
+```sh
+npx stubd post :2222/stock --status 201 --json '{"id":42}' --header 'Location: /stock/42'
+curl -i -X POST http://127.0.0.1:2222/stock
+```
+
+Expect status `201`, a `Location` header and the JSON body `{"id":42}`. A GET still returns `sold-out`. The [two rules are independent](/concepts/rules).
+
+## Stop the server
+
+```sh
+npx stubd stop :2222
+```
+
+This removes all routes on port 2222. If that port is busy, pick another free port throughout.

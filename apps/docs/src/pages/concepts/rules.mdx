@@ -1,0 +1,56 @@
+# Rules and matching
+
+A rule pairs an HTTP method and an exact path with a response. Register the same method and path on the same port to change that response. Other methods keep their own rules.
+
+Suppose the only rule is `GET /stock` with status 200.
+
+| Request             | Result | Reason           |
+| ------------------- | ------ | ---------------- |
+| `GET /stock`        | 200    | Exact match      |
+| `GET /stock?sku=42` | 200    | Query ignored    |
+| `GET /stock/`       | 404    | Extra slash      |
+| `GET /Stock`        | 404    | Different case   |
+| `POST /stock`       | 404    | Different method |
+
+Start the registered path with a single slash. Omit query strings, fragments and dot segments such as `/a/../b`. Percent-encode spaces and Unicode, for example `/red%20shoes`. Clients may normalize paths before sending them.
+
+The supported methods are GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS. Register HEAD explicitly. Request headers and bodies do not affect matching.
+
+## Responses
+
+- **Text** defaults to `text/plain; charset=utf-8`. An empty string is still a text body.
+- **JSON** defaults to `application/json`. Objects, arrays, strings, numbers, booleans and `null` are all valid. Stubd takes a snapshot when you create the response.
+- **Empty** sends no body. Supply a status and optional headers. HEAD and statuses 204, 205 and 304 require this form.
+
+Status defaults to 200 for text and JSON. You can choose any integer from 200 to 599. Header names are case-insensitive. Use one single-line ASCII value per name. Stubd trims surrounding whitespace and accepts a nonempty `Content-Type` override. It manages framing and connection headers and sends uncompressed bodies, so omit `Content-Length`, `Transfer-Encoding`, `Connection` and `Content-Encoding`.
+
+## Reuse a rule
+
+With the [SDK installed](/installation), you can save a rule and load it in another test.
+
+```ts
+import assert from "node:assert/strict";
+import { Http, Response as Reply, Rule, stub } from "stubd";
+
+const stock = Http.post("/stock").pipe(
+  Rule.respond(
+    Reply.json({ id: 42 }).pipe(
+      Reply.status(201),
+      Reply.header("Location", "/stock/42"),
+    ),
+  ),
+);
+const saved = JSON.stringify(Rule.encode(stock));
+
+await using api = await stub();
+const restored = Rule.decode(JSON.parse(saved));
+assert.equal((await api.use(restored)).action, "created");
+assert.equal((await api.use(stock)).action, "unchanged");
+const route = await api.post("/stock", { status: 204 });
+assert.equal(route.action, "updated");
+assert.equal((await fetch(route.url, { method: "POST" })).status, 204);
+```
+
+`Http.post` creates a draft for POST. Each supported method has a matching builder. Complete it with `Rule.respond` before registration. `Reply` is an alias for stubd's response builder so the global Fetch `Response` stays available.
+
+Constructors and `Rule.decode` validate synchronously and throw on invalid data. Decode saved data before passing it to either SDK. The serialized format may change during development. Regenerate saved rules from earlier text-only builds.

@@ -1,0 +1,71 @@
+# Connect a coding agent
+
+If your agent can run shell commands, give it the [CLI quickstart](/quickstart). For an MCP client, use the setup below.
+
+## Add stubd
+
+Install Node.js and npm, then follow the steps for your client.
+
+### Codex
+
+Register stubd with the [Codex CLI](https://developers.openai.com/codex/mcp/).
+
+```sh
+codex mcp add stubd -- npx --yes stubd mcp
+```
+
+### Claude Code
+
+Run this in your project directory to add stubd to [Claude Code](https://code.claude.com/docs/en/mcp) for this project.
+
+```sh
+claude mcp add --transport stdio stubd -- npx --yes stubd mcp
+```
+
+### Cursor
+
+Create [`.cursor/mcp.json`](https://cursor.com/docs/context/mcp) in your project. If the file already exists, add just the `stubd` entry under `mcpServers`.
+
+```json
+{
+  "mcpServers": {
+    "stubd": {
+      "command": "npx",
+      "args": ["--yes", "stubd", "mcp"]
+    }
+  }
+}
+```
+
+## Try a prompt
+
+Restart your client. Look for `stub` to register a rule, `get` for a simple text GET and `stop` to close the server. To verify the response, your agent also needs a shell with `curl` or an HTTP tool that can reach `127.0.0.1` on the machine running stubd.
+
+> Mock GET /stock on a free port. Fetch it and check that it returns “available”. Change the same URL to return “sold-out” and check again. Stop the server when you're done, even if a check fails.
+
+## How it works
+
+1. Call `get` with `{"port":0,"path":"/stock","text":"available"}`.
+2. Read `url` and `port` from `structuredContent`. Use that port for the next `get`. Using zero again starts another server.
+3. Call `stop` with the assigned port, for example `{"port":52368}`. Closing the client leaves the server running.
+
+## Mock a JSON API
+
+To simulate a successful update, call `stub` with these arguments. Pass the JSON value directly.
+
+```json
+{
+  "method": "POST",
+  "port": 0,
+  "path": "/stock",
+  "status": 201,
+  "json": { "id": 42 },
+  "headers": { "Location": "/stock/42" }
+}
+```
+
+Send a POST to the returned `url` and check for status 201. To test rate limiting, call `stub` again with the assigned port, the same method and path, status 429 and a `Retry-After` header. Call `stop` with the assigned port when finished.
+
+Use an uppercase [method](/concepts/rules) and supply `text` or `json`. For an empty response, omit both and specify `status`. The optional `headers` object maps names to strings.
+
+For parallel tasks, [choose separate sessions](/concepts/lifecycle). If a reply goes missing, [check the outcome](/reference/errors) before retrying.

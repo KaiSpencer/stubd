@@ -1,0 +1,75 @@
+# CLI
+
+Run `npx stubd --help` to see all commands. With a [global install](/installation), use `stubd` directly.
+
+## Register a response
+
+Use `get`, `post`, `put`, `patch`, `delete`, `head` or `options` followed by `:port/path`. Choose a port from 1 to 65535 or use 0 to allocate one.
+
+```sh
+npx stubd get :2222/stock --text available --format json
+```
+
+The command prints one registration when you pass `--format json`.
+
+```json
+{
+  "_tag": "Registered",
+  "port": 2222,
+  "url": "http://127.0.0.1:2222/stock",
+  "action": "created"
+}
+```
+
+The action is `created` for a new method and path, `updated` for a changed response or `unchanged` for an identical rule.
+
+When you request port zero, use the returned `port` for updates and `stop`. See the [shell example](/guides/parallel#shell-jobs).
+
+## Response flags
+
+| Flag                     | Purpose                                                           |
+| ------------------------ | ----------------------------------------------------------------- |
+| `--text STRING`          | Return literal text. Quote strings containing spaces.             |
+| `--json VALUE`           | Return JSON. Quote the entire value for the shell.                |
+| `--status CODE`          | Set the HTTP status from 200 to 599. Defaults to 200 with a body. |
+| `--header 'Name: value'` | Set a response header. Repeat for distinct names.                 |
+
+Choose one body flag. For an empty response, supply `--status` without either body flag. HEAD, 204, 205 and 304 require an empty response. See [response defaults and header restrictions](/concepts/rules#responses).
+
+```sh
+npx stubd post :2222/stock --json '{"id":42}' --status 201 --header 'Location: /stock/42'
+npx stubd get :2222/stock --status 429 --header 'Retry-After: 30' --json '{"error":"rate_limited"}'
+npx stubd delete :2222/stock/42 --status 204
+```
+
+## stop
+
+```sh
+npx stubd stop :2222 --format json
+```
+
+Pass a concrete `:port` without a path. The action is `stopped` or `absent` if this session has no such listener.
+
+```json
+{ "_tag": "Disposed", "port": 2222, "action": "stopped" }
+```
+
+## describe
+
+`npx stubd describe` prints the version, tool descriptions, JSON schemas and CLI examples.
+
+## mcp
+
+`npx stubd mcp --session shop-42` starts a [stdio server](/guides/agents). Reserve stdin and stdout for protocol messages.
+
+## Flags and environment
+
+| Option                             | Applies to              | Purpose                                   |
+| ---------------------------------- | ----------------------- | ----------------------------------------- |
+| `--format text` or `--format json` | HTTP methods, stop      | Human output or one JSON result on stdout |
+| `--session NAME`                   | HTTP methods, stop, mcp | Select the daemon session                 |
+| `STUBD_SESSION`                    | HTTP methods, stop, mcp | Set the session in the environment        |
+
+Run `npx stubd --help` for version, completions, wizard and logging flags.
+
+Exit 0 means success. Expected operation failures exit 2 and unexpected internal failures exit 1. Read [troubleshooting](/reference/errors) before retrying.

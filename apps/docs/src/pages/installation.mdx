@@ -1,0 +1,31 @@
+# Installation
+
+## CLI and MCP
+
+Use `npx` with Node.js and npm. It downloads stubd on first use.
+
+```sh
+npx stubd --help
+```
+
+Follow the [CLI quickstart](/quickstart) or [connect an MCP client](/guides/agents).
+
+If you use stubd often, install it globally and replace `npx stubd` with `stubd`.
+
+```sh
+npm install -g stubd
+```
+
+## Tests
+
+In your project, install the [JavaScript SDK](/guides/javascript) as a dev dependency.
+
+```sh
+npm install -D stubd
+```
+
+For [Effect tests](/guides/effect), also install `effect@4.2.1`.
+
+## Compatibility
+
+The examples use Node.js 26. The CLI and MCP use Unix sockets on macOS and Linux. Windows support is unverified.

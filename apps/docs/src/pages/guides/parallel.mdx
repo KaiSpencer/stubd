@@ -1,0 +1,40 @@
+# Run tests in parallel
+
+Give each test its own server. Both can use `/stock` without overwriting each other's responses.
+
+```ts
+import assert from "node:assert/strict";
+import { stub } from "stubd";
+
+async function check(text: string) {
+  await using api = await stub();
+  const route = await api.get("/stock", { text });
+  const response = await fetch(route.url);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), text);
+}
+
+await Promise.all([check("available"), check("sold-out")]);
+```
+
+`stub()` asks the operating system for a free port. Use the returned URL in each test.
+
+## Shell jobs
+
+Run this block in each worker. It requests a free port, updates the same route and stops the server when the block exits, even if a request fails.
+
+```sh
+(
+  set -eu
+  export STUBD_SESSION="worker-$$"
+  result=$(npx --yes stubd get :0/stock --text available --format json)
+  port=$(node -p 'JSON.parse(process.argv[1]).port' "$result")
+  trap 'npx --yes stubd stop ":$port"' EXIT
+
+  curl -fsS -w '\n' "http://127.0.0.1:$port/stock"
+  npx --yes stubd get ":$port/stock" --text sold-out
+  curl -fsS -w '\n' "http://127.0.0.1:$port/stock"
+)
+```
+
+Use `:0` only for the first request. Each subsequent `:0` opens another server. If workers share a shell, replace `$$` with a unique worker ID to give each its own [session](/concepts/lifecycle).

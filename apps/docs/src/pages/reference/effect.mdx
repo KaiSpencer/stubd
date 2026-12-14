@@ -1,0 +1,34 @@
+# Effect SDK
+
+Import `Stubd` and its types from `stubd/effect`.
+
+## Stubd.make(port = 0)
+
+```ts [Signature]
+declare const make: (
+  port?: number,
+) => Effect.Effect<Server, BindError, Scope.Scope>;
+```
+
+The default chooses a free port. The returned server exposes `port` and the base `url`. Provide a scope around both registration and client requests. The scope releases the listener, so there is no explicit close method. See the [scoped test](/guides/effect).
+
+## Server operations
+
+The server supports `get`, `post`, `put`, `patch`, `delete`, `head` and `options` with the same [response options](/reference/javascript#server-methods) as the JavaScript SDK. All registration operations return `Effect.Effect<Registration, RuleError>`.
+
+- `yield* api.get("/stock", { text: "available" })` registers text directly.
+- `yield* api.post("/stock", { status: 201, json: { id: 42 } })` returns JSON to the client.
+- `yield* api.delete("/stock/42", { status: 204 })` registers an empty response.
+- `yield* api.use(rule)` installs a completed [rule](/concepts/rules) built with the exports from `stubd`.
+
+The `Registered` result carries the bound `port`, full route `url` and `action` (`created`, `updated` or `unchanged`).
+
+## Typed failures
+
+| Error type   | Possible tags                                |
+| ------------ | -------------------------------------------- |
+| `BindError`  | `InvalidTarget`, `PortInUse`, `ListenFailed` |
+| `RuleError`  | `InvalidTarget`, `ServerClosed`              |
+| `StubdError` | All of the above                             |
+
+Use `Effect.catchTag` to handle a specific failure, such as `PortInUse`. Interruption and defects are separate.

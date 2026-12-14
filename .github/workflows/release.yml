@@ -1,0 +1,90 @@
+name: Release stubd
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+    with:
+      upload-package: true
+
+  candidate:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          manifest=packages/stubd/package.json
+          version=$(jq -er .version "$manifest")
+          if [[ -n "$BEFORE" ]]; then
+            old=$(git show "$BEFORE:$manifest" | jq -er .version)
+            if [[ "$version" == "$old" ]]; then exit 0; fi
+          fi
+          # The first release was staged manually. Skip already published versions.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/stubd/$version")
+          case "$code" in
+            200) exit 0 ;;
+            404) echo 'release=true' >> "$GITHUB_OUTPUT" ;;
+            *) echo "Registry returned $code" >&2; exit 1 ;;
+          esac
+
+  version:
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: version-stubd
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          version-script: bun run version:release
+          pr-title: Release stubd
+
+  stage:
+    needs: candidate
+    if: needs.candidate.outputs.release == 'true' && github.ref == 'refs/heads/main'
+    concurrency: stage-stubd
+    environment: npm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: stubd
+      - run: npm install --global npm@11.19.1
+      - shell: bash
+        run: |
+          version=$(tar -xOf stubd.tgz package/package.json | jq -er .version)
+          tag=latest
+          if [[ "$version" == *-* ]]; then tag=next; fi
+          npm stage publish ./stubd.tgz --access public --tag "$tag"
