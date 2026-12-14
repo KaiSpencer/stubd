@@ -1,0 +1,23 @@
+# Mock an HTTP API in Vitest
+
+Keep the real fetch implementation and verify what arrived on the wire. Install `npm install -D stubd vitest`. Save as `orders.test.mjs` and run [`npx vitest run orders.test.mjs`](https://vitest.dev/guide/).
+
+```js
+import { expect, test } from "vitest";
+import { stub } from "stubd";
+
+test("creates an order exactly once", async () => {
+  const api = await stub();
+  try {
+    const route = await api.post("/orders", { status: 201, json: { id: 42 } });
+    const response = await fetch(route.url, { method: "POST" });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ id: 42 });
+    await api.verify({ path: "/orders", method: "POST", times: 1 });
+  } finally {
+    await api.close();
+  }
+});
+```
+
+Use the Node environment with real timers. Replace fetch with your order client and pass it `api.url`. A request to the wrong path gets a 404 and appears in `await api.requests({ matched: false })`.

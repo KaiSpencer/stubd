@@ -1,9 +1,10 @@
 import { defineConfig } from "vocs/config";
 
 export default defineConfig({
+  baseUrl: "https://stubd.vercel.app",
   title: "stubd",
   description:
-    "Mock APIs in one command. Create local HTTP endpoints and change responses from your terminal, in your tests or through a coding agent with MCP.",
+    "Run a local HTTP mock server from your terminal, Claude Code, Codex or tests. Simulate rate limits, verify requests and test retries with real HTTP.",
   accentColor: "light-dark(#4545cf, #a8b4ff)",
   iconUrl: "/loop.svg",
   head: { script: [{ src: "/_vercel/insights/script.js", async: true }] },
@@ -26,6 +27,31 @@ export default defineConfig({
         { text: "Test with JavaScript", link: "/guides/javascript" },
         { text: "Test with Effect", link: "/guides/effect" },
         { text: "Run tests in parallel", link: "/guides/parallel" },
+      ],
+    },
+    {
+      text: "Recipes",
+      items: [
+        { text: "Mock from the terminal", link: "/recipes/terminal" },
+        { text: "429 and Retry-After", link: "/recipes/rate-limit" },
+        { text: "Outage and recovery", link: "/recipes/outage" },
+        { text: "Playwright", link: "/recipes/playwright" },
+        { text: "Vitest", link: "/recipes/vitest" },
+        { text: "Run without Docker", link: "/recipes/without-docker" },
+        { text: "Before the backend exists", link: "/recipes/frontend" },
+        { text: "Parallel CI tests", link: "/recipes/parallel" },
+        { text: "Claude Code", link: "/recipes/claude-code" },
+        { text: "Codex", link: "/recipes/codex" },
+      ],
+    },
+    {
+      text: "Compare",
+      items: [
+        { text: "MSW", link: "/compare/msw" },
+        { text: "Nock", link: "/compare/nock" },
+        { text: "WireMock", link: "/compare/wiremock" },
+        { text: "Mockoon", link: "/compare/mockoon" },
+        { text: "JSON Server", link: "/compare/json-server" },
       ],
     },
     {

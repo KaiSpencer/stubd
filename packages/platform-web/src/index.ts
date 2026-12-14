@@ -13,12 +13,13 @@ export const webAdapter = (origin: string, resolve: Resolve) => {
   return Effect.fnUntraced(function* (request: Request) {
     const url = new URL(request.url);
     if (url.origin !== allowed || allowed === "null") return;
-    return respond(
-      yield* resolve({
-        method: request.method,
-        headers: Object.fromEntries(request.headers),
-        target: url.pathname + url.search,
-      }),
-    );
+    const decision = yield* resolve({
+      method: request.method,
+      headers: Object.fromEntries(request.headers),
+      target: url.pathname + url.search,
+    });
+    if (decision._tag === "Respond" && decision.response.delayMs)
+      yield* Effect.sleep(decision.response.delayMs);
+    return respond(decision);
   });
 };

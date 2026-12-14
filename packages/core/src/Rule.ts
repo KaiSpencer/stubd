@@ -19,6 +19,7 @@ export class Rule extends S.Class<Rule, Pipeable.Pipeable>("@stubd/Rule")(
         match: { ...this.match, options: normalize(this.match.options) },
       });
     Object.freeze(this.match);
+    if (this.behavior._tag === "Sequence") Object.freeze(this.behavior.next);
     Object.freeze(this.behavior);
     Object.freeze(this);
   }

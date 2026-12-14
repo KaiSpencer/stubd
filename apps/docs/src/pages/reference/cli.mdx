@@ -91,6 +91,18 @@ Use `npx stubd capture :2222 on --query --header X-Version` to also retain query
 
 Filtering or verifying retained requests can fail with `HISTORY_INCOMPLETE` when required data is missing or redacted. A live wait can match incoming data without saving it. It skips retained requests that lack enough evidence.
 
+## Response sequences, delays and expiry
+
+```sh
+npx stubd get :0/jobs --status 503 --delay-ms 100 --then '{"status":429}' --then '{"json":{"ready":true}}' --ttl-ms 300000 --format json
+```
+
+- `--then` adds a response for the next match. Repeat it in order. Each JSON object supplies its own body, status, headers and optional `delayMs`. The final response repeats. Only the winning rule advances. Each match reserves its step before sleeping, even if the client disconnects. Concurrent requests may finish out of order.
+- `--delay-ms` waits 0 through 60000 milliseconds before sending the first response. Without a sequence it delays every response. History records the request before this delay.
+- `--ttl-ms` accepts 1 through 86400000 milliseconds on port zero only. It closes the entire listener after that interval, even if you update a rule. Without it the listener stays up until stopped. Stop it explicitly when finished.
+
+`rules` shows the next status. Repeating an identical registration preserves progress. A changed rule starts from its first response. Clearing history leaves progress intact. See [a complete retry check](/recipes/codex).
+
 ## stop
 
 ```sh

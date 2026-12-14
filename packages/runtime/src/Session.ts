@@ -2,6 +2,7 @@ import {
   Context,
   Effect,
   Exit,
+  Fiber,
   HashMap,
   Layer,
   Option,
@@ -25,6 +26,7 @@ import { makeServer } from "./Server";
 import { Transport } from "./Transport";
 
 interface Entry {
+  readonly expiry: Fiber.Fiber<void> | undefined;
   readonly scope: Scope.Closeable;
   readonly server: Effect.Success<ReturnType<typeof makeServer>>;
 }
@@ -61,7 +63,7 @@ export class Session extends Context.Service<
           ),
         );
 
-      const open = (port: Register["port"], rule: RuleData) =>
+      const open = (port: Register["port"], rule: RuleData, ttlMs?: number) =>
         Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
             const scope = yield* Scope.fork(parent);
@@ -81,9 +83,21 @@ export class Session extends Context.Service<
                     yield* restore(lock.takeScoped(1));
                   }
                   const result = yield* server.register(rule);
+                  // The timer belongs to the session so it can close the listener scope.
+                  const expiry =
+                    ttlMs === undefined
+                      ? undefined
+                      : yield* Effect.forkIn(
+                          Effect.sleep(ttlMs).pipe(
+                            Effect.andThen(retire(server.port, scope)),
+                            Effect.asVoid,
+                          ),
+                          parent,
+                          { startImmediately: true, uninterruptible: false },
+                        );
                   yield* Ref.update(
                     listeners,
-                    HashMap.set(server.port, { scope, server }),
+                    HashMap.set(server.port, { scope, server, expiry }),
                   );
                   return result;
                 }),
@@ -99,8 +113,9 @@ export class Session extends Context.Service<
       const register = Effect.fn("Session.register")(function* ({
         port,
         rule,
+        ttlMs,
       }: Register) {
-        if (port === 0) return yield* open(port, rule);
+        if (port === 0) return yield* open(port, rule, ttlMs);
         return yield* locked(
           port,
           Effect.gen(function* () {
@@ -111,14 +126,19 @@ export class Session extends Context.Service<
           }),
         );
       });
-      const stop = ({ port }: Stop) =>
+      const retire = (port: Port, owner?: Scope.Closeable) =>
         locked(
           port,
           Effect.uninterruptible(
             Effect.gen(function* () {
               const entry = HashMap.get(yield* Ref.get(listeners), port);
-              if (Option.isNone(entry))
+              if (
+                Option.isNone(entry) ||
+                (owner && entry.value.scope !== owner)
+              )
                 return Disposal.make({ port, action: "absent" });
+              if (!owner && entry.value.expiry)
+                yield* Fiber.interrupt(entry.value.expiry);
               yield* Scope.close(entry.value.scope, Exit.void).pipe(
                 Effect.ensuring(Ref.update(listeners, HashMap.remove(port))),
               );
@@ -146,7 +166,7 @@ export class Session extends Context.Service<
         listener,
         list,
         register,
-        stop,
+        stop: ({ port }: Stop) => retire(port),
         empty: Effect.map(Ref.get(listeners), HashMap.isEmpty),
       });
     }),

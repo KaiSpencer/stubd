@@ -1,0 +1,25 @@
+# Test HTTP retries with Codex
+
+[Install the skill](/guides/agents) and ask Codex to exercise your client.
+
+> Point the test client at a local inventory API. Return 503 once, then serve stock. Show that the client recovers after one retry, verify the request count and clean up.
+
+Here is a shell check of the sequence.
+
+Use the [installed CLI](/installation) with Node.js and curl in a POSIX shell.
+
+```sh
+(
+  set -eu
+  export STUBD_SESSION="codex-$$"
+  result=$(stubd get :0/stock --status 503 --then '{"text":"available"}' --ttl-ms 300000 --format json)
+  port=$(node -p 'JSON.parse(process.argv[1]).port' "$result")
+  trap 'stubd stop ":$port"' EXIT
+  origin="http://127.0.0.1:$port"
+  test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/stock")" = 503
+  test "$(curl -fsS "$origin/stock")" = available
+  stubd verify ":$port/stock" --method GET --times 2
+)
+```
+
+Replace both probes with a single client invocation to test the retry logic. Even a readiness probe consumes a step. Check the client result and the two recorded GET requests.

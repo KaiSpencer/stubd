@@ -215,3 +215,38 @@ testEffect(
     expect(reads).toBe(1);
   }),
 );
+
+test("only the winning rule advances its response sequence", async () => {
+  await using api = await stub();
+  const path = "/orders/:id";
+  const fallback = await api.post(path, {
+    status: 403,
+    next: [{ status: 401 }],
+  });
+  const match = { query: { mode: "test" }, json: { paid: true } };
+  const plan = { status: 503, next: [{ status: 201, delayMs: 1 }] } as const;
+  const paid = await api.post(path, plan, match);
+  const post = async (id: number, value: boolean) =>
+    (
+      await fetch(api.url + "/orders/" + id + "?mode=test", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ paid: value }),
+      })
+    ).status;
+  expect(await post(1, false)).toBe(403);
+  expect(await post(2, true)).toBe(503);
+  expect(await api.post(path, plan, match)).toMatchObject({
+    action: "unchanged",
+    ruleId: paid.ruleId,
+  });
+  expect(await post(3, true)).toBe(201);
+  expect(await post(4, false)).toBe(401);
+  await api.verify({ ruleId: paid.ruleId, times: 2 });
+  await api.verify({ ruleId: fallback.ruleId, times: 2 });
+  expect(
+    await api.post(path, { status: 503, next: [{ status: 202 }] }, match),
+  ).toMatchObject({ action: "updated", ruleId: paid.ruleId });
+  expect(await post(5, true)).toBe(503);
+  expect(await post(6, true)).toBe(202);
+});

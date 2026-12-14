@@ -103,6 +103,10 @@ const processDriver = Effect.fn("Driver.process")(function* (
   const route = (verb: Verb, path: string, response: ResponseOptions) =>
     Effect.promise(async () => {
       const args = [verb, ":" + port + path, "--format", "json"];
+      if (response.delayMs !== undefined)
+        args.push("--delay-ms", String(response.delayMs));
+      for (const step of response.next ?? [])
+        args.push("--then", JSON.stringify(step));
       if (response.text !== undefined) args.push("--text", response.text);
       if (response.json !== undefined)
         args.push("--json", JSON.stringify(response.json));

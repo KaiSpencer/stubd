@@ -8,9 +8,12 @@ export * from "./Decision.js";
 // Transport-independent data consumed by the interpreter.
 export const RuleData = S.Struct({ match: Matcher, behavior: Behavior }).check(
   S.makeFilter(
-    ({ match, behavior: { response } }) =>
-      response.body._tag === "Empty" ||
-      bodyIssue(match.method, response.status, "behavior"),
+    ({ match, behavior }) =>
+      match.method !== "HEAD" ||
+      (behavior.response.body._tag === "Empty" &&
+        (behavior._tag === "Static" ||
+          behavior.next.every((r) => r.body._tag === "Empty"))) ||
+      bodyIssue(match.method, behavior.response.status, "behavior"),
   ),
 );
 export type RuleData = typeof RuleData.Type;

@@ -46,6 +46,8 @@ export async function checkInvalidRules() {
   await api.post("/items", { text: "", json: null });
   // @ts-expect-error an empty response requires a status
   await api.put("/items", {});
+  // @ts-expect-error each subsequent step must specify a response
+  await api.get("/items", { status: 503, next: [{}] });
   // @ts-expect-error incomplete rules cannot be registered
   await api.use(draft);
   // @ts-expect-error a rule cannot be completed twice
@@ -68,6 +70,15 @@ const invalidIssues = await Effect.runPromise(
       assert.equal((yield* server.rules).rules.length, 1);
       yield* server.clear;
       assert.equal((yield* server.requests()).length, 0);
+      const recovery = yield* server.get("/retry", {
+        status: 503,
+        next: [{ text: "ok", delayMs: 1 }],
+      });
+      for (const status of [503, 200]) {
+        const reply = yield* Effect.promise(() => fetch(recovery.url));
+        assert.equal(reply.status, status);
+        yield* Effect.promise(() => reply.text());
+      }
       const direct = Rule.respond(
         Http.post("/items"),
         Response.header(

@@ -17,7 +17,7 @@ test("CLI idempotent cleanup and idle daemon shutdown", async () => {
   }
   await closed("http://127.0.0.1:" + port);
   expect((await cli.stop(port)).action).toBe("absent");
-  const path = socketDir + "/v4-" + cli.session + ".sock";
+  const path = socketDir + "/v5-" + cli.session + ".sock";
   for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
   expect(existsSync(path)).toBeFalse();
 }, 20000);
@@ -94,7 +94,7 @@ test("agent discovery and machine-readable invocation errors", async () => {
 test("a stale socket from a killed daemon is recoverable", async () => {
   const cli = shell();
   const p = cli.spawn("_daemon", cli.session);
-  const path = socketDir + "/v4-" + cli.session + ".sock";
+  const path = socketDir + "/v5-" + cli.session + ".sock";
   try {
     for (let i = 0; i < 120 && !existsSync(path); i++) await Bun.sleep(20);
     expect(existsSync(path)).toBeTrue();
@@ -349,5 +349,35 @@ test("CLI selects a payment rule, verifies it without capture and explains a mis
     ).toMatchObject({ count: 1 });
   } finally {
     await cli.stop(rule.port);
+  }
+}, 20000);
+
+test("ephemeral CLI listener expires after its registering process exits", async () => {
+  const cli = shell();
+  const route = registration(
+    await cli.invoke(
+      0,
+      "get",
+      ":0/temp",
+      "--text",
+      "ok",
+      "--ttl-ms",
+      "250",
+      "--format",
+      "json",
+    ),
+  );
+  try {
+    for (let i = 0; i < 30; i++) {
+      const result = await cli.invoke(0, "list", "--format", "json");
+      if (Schema.is(Schema.Struct({ ports: Schema.Tuple([]) }))(result)) {
+        await closed(route.url);
+        return;
+      }
+      await Bun.sleep(50);
+    }
+    throw new Error("listener remained active");
+  } finally {
+    await cli.stop(route.port);
   }
 }, 20000);

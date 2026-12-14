@@ -1,0 +1,26 @@
+# Simulate a third-party API outage
+
+Exercise a fallback when an upstream returns 503 twice. A third call proves the client can recover.
+
+[Install stubd](/installation) and run the example as a Node.js `.mts` file.
+
+```ts
+import assert from "node:assert/strict";
+import { stub } from "stubd";
+
+await using api = await stub();
+const route = await api.get("/price", {
+  status: 503,
+  next: [{ status: 503 }, { text: "12.99", delayMs: 20 }],
+});
+async function price(url: string) {
+  const response = await fetch(url);
+  return response.ok ? response.text() : "unavailable";
+}
+assert.equal(await price(route.url), "unavailable");
+assert.equal(await price(route.url), "unavailable");
+assert.equal(await price(route.url), "12.99");
+await api.verify({ method: "GET", path: "/price", times: 3 });
+```
+
+The delay affects only the final step. To exercise a client deadline, choose a delay longer than its configured timeout. An HTTP failure still produces a response, unlike a dropped TCP connection. The listener closes on exit.

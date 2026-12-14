@@ -15,7 +15,7 @@ import {
   Registration,
   RequestedPort,
   ServerClosed,
-  type ResponseBody,
+  type RouteResponse,
 } from "@stubd/core";
 import { makeHistory } from "./History";
 import { httpAdapter } from "./HttpAdapter";
@@ -63,7 +63,7 @@ export const makeServer = Effect.fn("Server.make")(function* (requested = 0) {
   const route = (method: Method) =>
     Effect.fn("Server.route")(function* (
       path: string,
-      response: ResponseBody,
+      response: RouteResponse,
       match?: MatchOptions,
     ) {
       return yield* register(

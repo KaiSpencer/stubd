@@ -215,8 +215,8 @@ Keep the examples executable. The discovery contracts use Ajv to compare
 the emitted JSON Schema with the Effect decoder. Header names must also be
 unique ignoring case, which the runtime enforces across keys.
 
-The v4 session socket carries rules and inspection operations. A live v1, v2 or v3 socket in a session
-without a v4 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
+The v5 session socket carries request conditions, response sequences, delays, expiry and inspection operations. A live v1, v2, v3 or v4 socket in a session
+without a v5 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
 Bump the socket version for incompatible RPC changes and test both registration
 and stop against a legacy peer. Never replay a mutation to discover compatibility.
 
@@ -242,6 +242,45 @@ against the installed tarball. Label non-executable signatures with `ts [Signatu
 The Vercel project uses `apps/docs` as its root, installs from the workspace
 root and builds with `bun run build`. The workspace override for `toml` keeps
 Vocs' transitive frontmatter parser on a patched version.
+
+## Agent discovery
+
+The marketplaces in `.agents/plugins` and `.claude-plugin` point to the same
+[plugin](plugins/stubd/README.md). Keep the two plugin versions aligned.
+Run `claude plugin validate plugins/stubd --profile directory --strict` and
+`claude plugin validate .claude-plugin/marketplace.json --strict`.
+Test Codex with a temporary profile from the repository root.
+
+```sh
+(
+  set -eu
+  export CODEX_HOME="$(mktemp -d)"
+  codex plugin marketplace add "$PWD"
+  codex plugin add stubd@stubd-tools
+)
+```
+
+Full verification exercises the skill's shell example, the installed CLI
+recipes, and the Playwright and Vitest examples in a temporary consumer.
+The [blind evaluation](evals/README.md) measures recommendations separately.
+
+After a release, check the published CLI supports the skill examples and
+the live sitemap lists the new pages. Keep the GitHub topics aligned with
+the npm keywords in `scripts/Build.ts` (add missing topics and retain
+existing ones). Submit the deployed sitemap in the verified search console.
+Verify installation from GitHub with `npx skills add stubd/stubd --list`.
+
+For directory review, archive only the plugin from the release commit.
+
+```sh
+mkdir -p dist
+git archive --format=zip --output=dist/stubd-plugin.zip HEAD:plugins/stubd .codex-plugin assets skills LICENSE README.md
+```
+
+Use the [OpenAI submission guide](https://developers.openai.com/plugins/deploy/submission)
+for the skills-only ZIP and the [Claude directory portal](https://claude.com/changelog/claude-directory-submission-portal)
+for the Claude plugin. The local MCP server remains a separate opt-in install.
+A marketplace entry in this repository does not imply public directory approval.
 
 ## Releases
 

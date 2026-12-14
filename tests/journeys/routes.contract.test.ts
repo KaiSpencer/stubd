@@ -145,3 +145,31 @@ e2e("history distinguishes a stubbed 404 from an unmatched request", {
     expect(JSON.stringify(history)).not.toMatch(/private|secret/);
   },
 });
+
+e2e(
+  "a retry sequence holds its last response and identical registration preserves progress",
+  {
+    via: "all",
+    test: function* ({ stub, http }) {
+      const plan = {
+        status: 503,
+        delayMs: 2,
+        next: [
+          { status: 429, headers: { "Retry-After": "1" } },
+          { json: { ready: true }, delayMs: 1 },
+        ],
+      } as const;
+      yield* stub.route("get", "/retry", plan);
+      yield* http.get("/retry").expect(503, "");
+      expect((yield* stub.route("get", "/retry", plan)).action).toBe(
+        "unchanged",
+      );
+      const headers = yield* http.get("/retry?x=1").expect(429, "");
+      expect(headers.get("retry-after")).toBe("1");
+      for (let i = 0; i < 2; i++)
+        yield* http.get("/retry").expect(200, '{"ready":true}');
+      yield* stub.route("get", "/retry", { text: "new" });
+      yield* http.get("/retry").expect(200, "new");
+    },
+  },
+);

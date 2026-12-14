@@ -96,10 +96,18 @@ const compile = (rule: RuleData, sequence: number) => {
     score: weight(conditions),
     sequence,
     ruleId: "r" + sequence,
-    response: rule.behavior.response,
+    // Each compiled matcher owns its own progress. Replacements get a fresh cursor.
+    responses: Object.freeze(
+      rule.behavior._tag === "Sequence"
+        ? ([rule.behavior.response, ...rule.behavior.next] as const)
+        : ([rule.behavior.response] as const),
+    ),
+    cursor: 0,
   };
 };
 type Entry = ReturnType<typeof compile>;
+const currentResponse = (entry: Entry) =>
+  entry.responses[entry.cursor] ?? entry.responses[0];
 type Rules = HashMap.HashMap<string, readonly Entry[]>;
 const order = (a: Entry, b: Entry) =>
   b.priority - a.priority ||
@@ -171,7 +179,10 @@ export const make = Effect.gen(function* () {
       }
       if (!issue) {
         if (trace) trace.ruleId = entry.ruleId;
-        return Decision.cases.Respond.make({ response: entry.response });
+        // Reserve the winning step synchronously after any lazy body read.
+        const response = currentResponse(entry);
+        if (entry.cursor + 1 < entry.responses.length) entry.cursor++;
+        return Object.freeze(Decision.cases.Respond.make({ response }));
       }
       if (trace && trace.explanations.length < 5)
         trace.explanations.push(entry.ruleId + " " + issue);
@@ -199,7 +210,7 @@ export const make = Effect.gen(function* () {
         if (
           prev.priority === next.priority &&
           prev.path === next.path &&
-          Equal.equals(prev.response, next.response)
+          Equal.equals(prev.responses, next.responses)
         )
           return [
             Option.some({ action: "unchanged" as const, ruleId: prev.ruleId }),
@@ -225,13 +236,13 @@ export const make = Effect.gen(function* () {
     return Array.from(HashMap.values(current.value))
       .flat()
       .sort((a, b) => a.sequence - b.sequence)
-      .map(({ method, path, response, priority, ruleId, summary }) => ({
-        method,
-        path,
-        status: response.status,
-        priority,
-        ruleId,
-        conditions: summary,
+      .map((entry) => ({
+        method: entry.method,
+        path: entry.path,
+        status: currentResponse(entry).status,
+        priority: entry.priority,
+        ruleId: entry.ruleId,
+        conditions: entry.summary,
       }));
   });
   return { register, save, resolve, rules };

@@ -26,7 +26,8 @@ import {
   SessionUnavailable,
   IncompatibleProtocol,
   OutcomeUnknown,
-  ResponseBody,
+  RouteResponse,
+  sequenceIssue,
   Path,
   exactRule,
   Method,
@@ -105,11 +106,13 @@ export const strict = { errors: "all", onExcessProperty: "error" } as const;
 const SdkRule = S.Struct({
   method: Method,
   path: Path,
-  response: ResponseBody,
+  response: RouteResponse,
   match: S.optionalKey(MatchOptions),
 }).check(
   S.makeFilter(({ method, response }) => {
-    const issue = responseIssue({ ...response, method });
+    const first = responseIssue({ ...response, method });
+    const issue =
+      first === true ? sequenceIssue({ ...response, method }) : first;
     return issue === true
       ? true
       : { ...issue, path: ["response", ...issue.path] };

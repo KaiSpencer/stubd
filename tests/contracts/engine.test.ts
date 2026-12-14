@@ -1,3 +1,6 @@
+import { TestClock } from "effect/testing";
+import { exactRule } from "../../packages/core/src";
+import { Fiber } from "effect";
 import { rejects } from "node:assert/strict";
 import { webAdapter as intercept } from "../../packages/platform-web/src";
 import { expect, test } from "bun:test";
@@ -519,5 +522,35 @@ testEffect(
         yield* Effect.promise(() => intercepted.text()),
       );
     }
+  }),
+);
+
+testEffect(
+  "a delayed response reserves its step before a concurrent match and can be interrupted",
+  TestClock.layer(),
+  Effect.gen(function* () {
+    const engine = yield* Engine.make;
+    const rule = exactRule("GET", Engine.Path.make("/"), {
+      status: 503,
+      delayMs: 50,
+      next: [{ status: 204, delayMs: 10 }],
+    });
+    yield* engine.register(Rule.decode(Rule.encode(rule)));
+    const handle = intercept("https://api.example", engine.resolve);
+    const request = new Request("https://api.example/");
+    const first = yield* Effect.forkChild(handle(request), {
+      startImmediately: true,
+    });
+    expect((yield* engine.rules)[0]?.status).toBe(204);
+    const second = yield* Effect.forkChild(handle(request), {
+      startImmediately: true,
+    });
+    yield* TestClock.adjust(9);
+    expect(second.pollUnsafe()).toBeUndefined();
+    yield* TestClock.adjust(1);
+    expect((yield* Fiber.join(second))?.status).toBe(204);
+    expect(first.pollUnsafe()).toBeUndefined();
+    yield* Fiber.interrupt(first);
+    expect((yield* engine.rules)[0]?.status).toBe(204);
   }),
 );

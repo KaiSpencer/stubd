@@ -77,7 +77,13 @@ export const Body = S.TaggedUnion({
   Text: { text: S.String },
   Json: { value: S.Json },
 });
-const fields = S.Struct({ status: Status, headers: Headers, body: Body }).check(
+export const Delay = S.Int.check(S.isBetween({ minimum: 0, maximum: 60000 }));
+const fields = S.Struct({
+  delayMs: S.optionalKey(Delay),
+  status: Status,
+  headers: Headers,
+  body: Body,
+}).check(
   S.makeFilter(
     ({ status, body }) =>
       body._tag === "Empty" || bodyIssue(undefined, status, "body"),
@@ -133,5 +139,8 @@ export class HttpResponse extends S.Class<HttpResponse, Pipeable.Pipeable>(
     return this.#content;
   }
 }
-export const Behavior = S.TaggedUnion({ Static: { response: HttpResponse } });
+export const Behavior = S.TaggedUnion({
+  Static: { response: HttpResponse },
+  Sequence: { response: HttpResponse, next: S.NonEmptyArray(HttpResponse) },
+});
 export type Behavior = typeof Behavior.Type;

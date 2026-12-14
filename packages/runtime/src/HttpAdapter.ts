@@ -134,12 +134,16 @@ export const httpAdapter = Effect.fnUntraced(function* (
         ),
   );
   const { method, headers, url: target } = request;
+  let delayMs = 0;
   const response = yield* resolve(
     { method, target, headers },
     inspect,
     trace,
   ).pipe(
-    Effect.map(respond),
+    Effect.map((decision) => {
+      if (decision._tag === "Respond") delayMs = decision.response.delayMs ?? 0;
+      return respond(decision);
+    }),
     Effect.catchTag("BodyUnavailable", (e) => {
       if (trace.explanations.length === 5) trace.explanations.pop();
       trace.explanations.push("Body " + e.reason);
@@ -178,5 +182,6 @@ export const httpAdapter = Effect.fnUntraced(function* (
       ...fields,
     });
   }
+  if (delayMs) yield* Effect.sleep(delayMs);
   return response;
 });

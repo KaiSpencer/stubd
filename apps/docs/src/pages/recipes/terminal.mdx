@@ -1,0 +1,27 @@
+# Mock an HTTP API from the terminal
+
+Give a client a real URL without writing a server. Try this one-liner with npm first. It prints the URL and automatically closes after a minute.
+
+```sh [Quick start]
+npx --yes stubd get :0/items --json '[{"id":1}]' --ttl-ms 60000
+```
+
+For a repeatable check, keep the allocated port and inspect the request.
+
+Use the [installed CLI](/installation) with Node.js and curl in a POSIX shell.
+
+```sh
+(
+  set -eu
+  export STUBD_SESSION="terminal-$$"
+  result=$(stubd get :0/items --json '[{"id":1}]' --ttl-ms 300000 --format json)
+  port=$(node -p 'JSON.parse(process.argv[1]).port' "$result")
+  trap 'stubd stop ":$port"' EXIT
+  origin="http://127.0.0.1:$port"
+  test "$(curl -fsS "$origin/items")" = '[{"id":1}]'
+  stubd requests ":$port/items"
+  stubd verify ":$port/items" --method GET --times 1
+)
+```
+
+The check fails if the JSON differs or the client makes extra calls. Replace curl with your client and set its base URL to `$origin` for that process.

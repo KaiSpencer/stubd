@@ -17,6 +17,8 @@ Returns `Promise<StubServer>`. The default opens an unused loopback port. Passin
 
 Use `get`, `post`, `put`, `patch`, `delete`, `head` or `options` with the same arguments. Pass `{ text: "available" }` for text or a JavaScript value in `json`. Both accept an optional numeric `status` and a `headers` object with string values. For an [empty response](/concepts/rules#responses), pass a status without a body, such as `{ status: 204 }`.
 
+For a delayed failure followed by success, use `{ status: 503, delayMs: 100, next: [{ json: { ready: true } }] }`. Each step is independent and allows a delay of 0 to 60000 ms. The last step repeats. See [sequence semantics](/reference/cli#response-sequences-delays-and-expiry) and a [working outage test](/recipes/outage). The SDK uses scoped cleanup instead of a daemon expiry timer.
+
 Fetch defaults to GET, so specify the method when calling a POST route.
 
 ```ts

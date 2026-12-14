@@ -84,7 +84,22 @@ export async function buildPackage(dir: string) {
         name: manifest.name,
         version: manifest.version,
         description:
-          "Stub local HTTP endpoints from your shell, coding agent or tests.",
+          "Local HTTP mock server for CLI, MCP and integration tests. Simulate failures, inspect requests and verify retries.",
+        homepage: "https://stubd.vercel.app/",
+        bugs: { url: "https://github.com/stubd/stubd/issues" },
+        keywords: [
+          "mock-server",
+          "http-mock",
+          "mock-api",
+          "api-mocking",
+          "http-stub",
+          "integration-testing",
+          "cli",
+          "mcp-server",
+          "claude-code",
+          "codex",
+          "agent-skills",
+        ],
         repository: {
           type: "git",
           url: "git+https://github.com/stubd/stubd.git",
