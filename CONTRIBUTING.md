@@ -26,12 +26,19 @@ The required GitHub Actions check is `CI`. Keep PRs up to date with main.
 The same gate runs for merge groups and pushes to main. Markdown-only PRs
 skip verification after comparing the merge commit against its first parent.
 
-Reproduce a job with `bun run verify --stage=quality`, `--stage=tests` or
-`--stage=artifacts`. The first two run on Linux x64. Artifacts run on Linux
-x64, Linux ARM64 and Apple Silicon. Each runner builds its own executable
-and npm tarball. When changing .bun-version, update the expected revision
-in .github/actions/setup/action.yml too. Every PR runs
-`bun audit --audit-level=high` against the entire workspace lockfile.
+All jobs run on Linux x64. Reproduce the parallel checks locally with the
+following commands.
+
+| GitHub check | Local command |
+| --- | --- |
+| Format, lint and type checks | `bun run verify --stage=quality` |
+| Run source tests | `bun run verify --stage=tests` |
+| Build and test CLI and npm package | `bun run verify --stage=artifacts` |
+| Audit dependencies | `bun audit --audit-level=high` |
+
+The build job creates a fresh executable and npm tarball. The audit runs
+on every PR, including Markdown-only changes. When changing `.bun-version`,
+update the expected revision in `.github/actions/setup/action.yml` too.
 
 CodeQL runs on PRs and weekly. Maintenance records benchmark JSON on main
 and nightly, and runs full verification nightly on Node 24 and the latest

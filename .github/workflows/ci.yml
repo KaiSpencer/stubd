@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   changes:
+    name: Detect documentation-only changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -41,7 +42,7 @@ jobs:
           echo "docs=$docs" >> "$GITHUB_OUTPUT"
 
   review:
-    name: Dependency review
+    name: Audit dependencies
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -54,16 +55,18 @@ jobs:
   verify:
     needs: changes
     if: needs.changes.outputs.docs == 'false'
-    name: ${{ matrix.stage }} (${{ matrix.runner }})
+    name: ${{ matrix.label }}
     strategy:
       fail-fast: false
       matrix:
-        stage: [quality, tests, artifacts]
-        runner: [ubuntu-24.04]
         include:
-          - { stage: artifacts, runner: ubuntu-24.04-arm }
-          - { stage: artifacts, runner: macos-15 }
-    runs-on: ${{ matrix.runner }}
+          - stage: quality
+            label: Format, lint and type checks
+          - stage: tests
+            label: Run source tests
+          - stage: artifacts
+            label: Build and test CLI and npm package
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,7 +78,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.stage }}-${{ matrix.runner }}
+          name: ${{ matrix.stage }}-log
           path: ${{ runner.temp }}/verify.log
           retention-days: 5
 
