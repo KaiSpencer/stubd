@@ -21,6 +21,20 @@
   "exports": {
     ".": "./src/index.ts",
     "./fixture": "./src/fixture.ts",
-    "./effect": "./src/effect.ts"
+    "./effect": "./src/effect.ts",
+    "./vitest": "./src/vitest.ts",
+    "./playwright": "./src/playwright.ts"
+  },
+  "peerDependencies": {
+    "@playwright/test": "^1.66.0",
+    "vitest": "^5.1.2"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
   }
 }

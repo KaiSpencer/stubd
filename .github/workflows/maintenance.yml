@@ -40,3 +40,8 @@ jobs:
           node: ${{ matrix.node }}
           bun: ${{ matrix.bun }}
       - run: bun run verify
+      - name: Check oldest and newest compatible test runners
+        if: matrix.node == '26'
+        run: |
+          bash .github/scripts/test-integrations.sh minimum
+          bash .github/scripts/test-integrations.sh latest

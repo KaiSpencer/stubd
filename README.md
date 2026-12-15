@@ -111,6 +111,21 @@ Each run gets a free port and closes the mock when the command exits. For live e
 
 ## In tests
 
+Use [Vitest](https://stubd.vercel.app/recipes/vitest) or [Playwright](https://stubd.vercel.app/recipes/playwright) with an isolated server per test. Install `stubd` alongside your runner. Import from `stubd/playwright` instead for Playwright Test.
+
+```ts
+import { test, expect } from "stubd/vitest"
+
+test("creates one order", async ({ api }) => {
+  await api.post("/orders", { status: 201 })
+  const response = await fetch(api.url + "/orders", { method: "POST" })
+  expect(response.status).toBe(201)
+  await expect(api).toHaveReceived("POST", "/orders")
+})
+```
+
+### Standalone SDK
+
 Install the SDK with `npm install -D stubd`. Each test gets a free port and
 `await using` closes the server when the test ends.
 

@@ -21,6 +21,12 @@ const layers: Record<string, readonly string[]> = {
     "../../../packages/stubd/package.json",
   ],
 };
+// Optional runner imports belong only in their respective public entry points.
+const adapterImports: Record<string, string> = {
+  "packages/stubd/vitest.ts": "vitest",
+  "packages/stubd/playwright.ts": "@playwright/test",
+  "packages/stubd/testing/Lifecycle.ts": "stubd",
+};
 const ts = new Bun.Transpiler({ loader: "ts" });
 for (const [directory, dependencies] of Object.entries(layers)) {
   test(
@@ -36,6 +42,7 @@ for (const [directory, dependencies] of Object.entries(layers)) {
             resolve(root, dirname(file), path).startsWith(root + sep);
           expect(
             local ||
+              path === adapterImports[directory + "/" + file] ||
               allowed.some((pkg) => path === pkg || path.startsWith(pkg + "/")),
             file + " imports " + path,
           ).toBeTrue();

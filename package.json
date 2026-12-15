@@ -19,6 +19,7 @@
     "@arethetypeswrong/cli": "0.18.6",
     "@changesets/cli": "3.2.0",
     "@effect/tsgo": "0.74.1",
+    "@playwright/test": "1.66.0",
     "@types/bun": "1.4.5",
     "@types/node": "24",
     "ajv": "8.20.0",
@@ -26,7 +27,8 @@
     "fast-check": "4",
     "publint": "0.3.25",
     "stubd": "workspace:*",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   },
   "scripts": {
     "check:effect": "effect-tsgo tsc -p tsconfig.json",
@@ -41,6 +43,7 @@
     "typecheck": "bun run check:effect && sh -ec 'for project in apps/*/tsconfig.json packages/*/tsconfig.json; do bun check -p \"$project\"; done'",
     "test": "bun run test:unit && bun test --concurrent --max-concurrency=4 ./tests/journeys && bash .github/scripts/test-release.sh",
     "test:unit": "bun test ./tests/contracts ./tests/e2e",
+    "test:integrations": "bun run build:local && bash .github/scripts/test-integrations.sh",
     "test:artifacts": "bash .github/scripts/package.sh && bun scripts/TestArtifacts.ts",
     "build:local": "bun scripts/Build.ts",
     "test:e2e": "bun scripts/E2E.ts",

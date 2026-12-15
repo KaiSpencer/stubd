@@ -16,6 +16,13 @@ also needs Git, Bash, jq, tar, npm and Node with TypeScript stripping and async 
   It installs the tarball in a temporary consumer outside the checkout. npm
   may fetch dependencies. TypeScript checks the consumer declarations with
   library checking enabled. Node and Bun both execute the example.
+- `bun run test:integrations` builds the package and runs the Vitest and Playwright
+  recipes and integration suites outside the workspace. It downloads Chromium
+  headless shell through Playwright on first use. Linux machines need Chromium
+  system libraries. The suites include deliberate failures checked by the harness.
+  Keep the runner pins in root devDependencies and supported ranges in the SDK
+  optional peers. Nightly maintenance also runs the minimum and newest compatible
+  versions. Run `bash .github/scripts/test-integrations.sh latest` against a fresh build.
 - `bun run build:local` creates one AOT executable at `dist/stubd` and the publishable
   `dist/stubd.tgz`. Bun also generates experimental AOT source next to declarations
   in dist/decl. Only the declarations go into the package alongside built JS.

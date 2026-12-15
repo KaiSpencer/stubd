@@ -16,13 +16,20 @@ a runtime. The CLI runs in its own process and can bundle its dependencies.
 The npm command runs on Node. The standalone AOT executable is a separate
 build, outside the npm package.
 
+Expose runner fixtures through `stubd/vitest` and `stubd/playwright`. Both
+entry points import the public Promise SDK and use the consuming project's
+runner as an optional peer. This keeps the runner instance shared with the
+test and lets SDK and CLI consumers install neither framework.
+
 ## Consequences
 
 Generating the manifest and declarations gives control over the public
 surface but introduces failure modes that workspace imports can hide.
 Verify the packed artifact in an external consumer, including declaration
 resolution, both runtimes and the installed CLI. Exercise the standalone
-executable separately.
+executable separately. Check each runner in isolation, then check that their
+types coexist. The [runner suites](../../.github/scripts/test-integrations.sh)
+include intentional failures to verify diagnostics and exit codes.
 
 Stage the verified tarball without rebuilding it. Staging leaves publication
 pending until a maintainer checks the artifact checksum and approves it.

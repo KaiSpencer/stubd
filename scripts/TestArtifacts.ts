@@ -120,35 +120,15 @@ try {
     await Bun.write(file, snippet);
     run(["sh", file], cwd, { PATH: binDir + ":" + nodeEnv.PATH });
   }
-  // Keep framework dependencies out of the SDK declaration check.
-  run(
-    [
-      "npm",
-      "install",
-      "--ignore-scripts",
-      "--no-fund",
-      "--no-audit",
-      "@playwright/test@1.66.0",
-      "vitest@5.1.2",
-    ],
-    cwd,
-  );
-  for (const [name, file] of [
-    ["playwright", "stock.spec.mjs"],
-    ["vitest", "orders.test.mjs"],
-  ] as const) {
-    const source = await Bun.file(
-      "apps/docs/src/pages/recipes/" + name + ".mdx",
-    ).text();
-    const snippet = /^```js\n([\s\S]*?)^```$/m.exec(source)?.[1];
-    assert(snippet, "Missing example for " + name);
-    await Bun.write(resolve(cwd, file), snippet);
-    run(
-      [resolve(binDir, name), name === "vitest" ? "run" : "test", file],
-      cwd,
-      nodeEnv,
+  for (const peer of ["vitest", "@playwright/test"]) {
+    assert(
+      !(await Bun.file(
+        resolve(cwd, "node_modules", peer, "package.json"),
+      ).exists()),
+      peer + " installed without opting in",
     );
   }
+  run(["bash", ".github/scripts/test-integrations.sh"]);
   journeys(resolve(cwd, "node_modules/.bin/stubd"), {
     STUBD_TEST_PATH: nodeEnv.PATH,
     STUBD_VIA: "process",
