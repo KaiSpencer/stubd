@@ -29,6 +29,7 @@ function run(args: string[], cwd = process.cwd()) {
   if (result.exitCode !== 0) throw new Error(args.join(" ") + " failed");
 }
 export async function buildPackage(dir: string) {
+  const head = await Bun.$`git rev-parse --verify HEAD`.quiet().nothrow();
   const out = resolve(dir, "package");
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -83,6 +84,7 @@ export async function buildPackage(dir: string) {
       {
         name: manifest.name,
         version: manifest.version,
+        gitHead: head.exitCode === 0 ? head.text().trim() : undefined,
         description:
           "Local HTTP mock server for CLI, MCP and integration tests. Simulate failures, inspect requests and verify retries.",
         homepage: "https://stubd.vercel.app/",
