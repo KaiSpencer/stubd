@@ -104,3 +104,28 @@ assert.equal(response.status, 402);
 ```
 
 Encoded rules include the supplied matcher values. Keep secrets out of saved fixtures.
+
+## Recovery checks
+
+Use `api.check()` to evaluate [fixture expectations](/guides/fixtures#test-recovery-and-order) or `api.check(true)` to also require zero unmatched requests. Inspect the returned report's `exitCode` and `checks`. A failed expectation returns a report. Use `api.explain({ matched: false })` for retained mismatch reasons and suggestions. The Effect server exposes the same methods as effects.
+
+```ts
+import { stub } from "stubd";
+import assert from "node:assert/strict";
+
+await using api = await stub();
+await api.post("/login", { status: 204, setState: "ready" });
+await api.get(
+  "/events",
+  { stream: { chunks: ["hello"], sse: true } },
+  { state: "ready" },
+);
+await fetch(api.url + "/login", { method: "POST" });
+assert.equal(
+  await (await fetch(api.url + "/events")).text(),
+  "data: hello\n\n",
+);
+assert.equal((await api.check(true)).exitCode, 0);
+```
+
+The `stubd/fixture` entry point exports `importOpenApi(document)` as an Effect and `lintFixture(decodedFixture)` as a synchronous check.

@@ -28,6 +28,10 @@ export const common = { session, format };
 export const addressed = { ...common, address: Argument.String("target") };
 export const routeArgs = {
   address: Argument.String("target"),
+  fault: Flag.String("fault").pipe(Flag.optional),
+  stream: Flag.String("stream").pipe(Flag.optional),
+  state: Flag.String("state").pipe(Flag.optional),
+  setState: Flag.String("set-state").pipe(Flag.optional),
   ...matchFlags,
   template: Flag.Boolean("template").pipe(Flag.withDefault(false)),
   priority: Flag.String("priority").pipe(Flag.optional),
@@ -127,7 +131,13 @@ export const routeInput = Effect.fnUntraced(function* (
   o: Parsed<typeof routeArgs>,
 ) {
   const input = yield* target(o.address);
-  if (Option.isNone(o.text) && Option.isNone(o.json) && Option.isNone(o.status))
+  if (
+    Option.isNone(o.text) &&
+    Option.isNone(o.json) &&
+    Option.isNone(o.status) &&
+    Option.isNone(o.fault) &&
+    Option.isNone(o.stream)
+  )
     return yield* new CliError.ValidationError({
       message: "Specify --text, --json or --status for an empty response.",
     });
@@ -142,6 +152,11 @@ export const routeInput = Effect.fnUntraced(function* (
   const status = yield* parseFlag(o.status, parseStatus, "status");
   return {
     ...input,
+    ...(Option.isSome(o.fault) ? { fault: o.fault.value } : {}),
+    ...(Option.isSome(o.stream)
+      ? { stream: yield* parseFlag(o.stream, parseJson, "json") }
+      : {}),
+    ...(Option.isSome(o.setState) ? { setState: o.setState.value } : {}),
     ...(o.template ? { template: true } : {}),
     ...(o.next.length
       ? {
@@ -163,7 +178,11 @@ export const routeInput = Effect.fnUntraced(function* (
     ...(json === undefined ? {} : { json }),
     ...(status === undefined ? {} : { status }),
     headers,
-    match: { ...match, ...(priority === undefined ? {} : { priority }) },
+    match: {
+      ...match,
+      ...(Option.isSome(o.state) ? { state: o.state.value } : {}),
+      ...(priority === undefined ? {} : { priority }),
+    },
   };
 });
 

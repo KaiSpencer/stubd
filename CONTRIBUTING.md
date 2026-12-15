@@ -293,8 +293,8 @@ unique ignoring case, which the runtime enforces across keys.
 
 Run `bun run schema:fixture` after changing the public fixture schema. The contract suite checks the generated document against Effect Schema and the docs build verifies the published asset.
 
-The v6 session socket carries fixture operations, templates, request conditions, response sequences, delays, expiry and inspection operations. A live v1, v2, v3, v4 or v5 socket in a session
-without a v6 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
+The v7 session socket carries fixture operations, templates, request conditions, response sequences, delays, expiry and inspection operations. A live v1, v2, v3, v4, v5 or v6 socket in a session
+without a v7 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
 Bump the socket version for incompatible RPC changes and test both registration
 and stop against a legacy peer. Never replay a mutation to discover compatibility.
 

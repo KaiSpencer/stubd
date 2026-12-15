@@ -1,9 +1,17 @@
 import { Schema as S } from "effect";
-import { Delay, Status, Headers, bodyIssue, bodyless } from "./Behavior.js";
+import {
+  delivery,
+  Delay,
+  Status,
+  Headers,
+  bodyIssue,
+  bodyless,
+} from "./Behavior.js";
 
 // CLI and MCP flatten these fields into a command. SDK callers pass them
 // as a separate object. Both shapes use the same cross-field checks.
 export const ResponseBody = S.Struct({
+  ...delivery,
   delayMs: S.optionalKey(
     Delay.annotate({
       description: "Wait this many milliseconds before responding.",
@@ -37,17 +45,25 @@ export const ResponseBody = S.Struct({
 export type ResponseBody = typeof ResponseBody.Type;
 
 // Narrow the SDK options as well as checking untyped input at runtime.
+type PayloadKey = "fault" | "stream" | "text" | "json";
 type Step = ResponseBody &
   (
-    | { readonly text: string; readonly json?: never }
-    | { readonly json: S.Json; readonly text?: never }
-    | { readonly status: number; readonly text?: never; readonly json?: never }
+    | {
+        [K in PayloadKey]: Required<Pick<ResponseBody, K>> &
+          Partial<Record<Exclude<PayloadKey, K>, never>>;
+      }[PayloadKey]
+    | ({ readonly status: number } & Partial<Record<PayloadKey, never>>)
   );
 export const responseIssue = (
   r: ResponseBody & { readonly method?: string },
 ) => {
-  if (r.text !== undefined && r.json !== undefined)
+  if (
+    [r.text, r.json, r.stream, r.fault].filter((x) => x !== undefined).length >
+    1
+  )
     return { path: ["json"], issue: "CONFLICTING_BODY_TYPES" };
+  if (r.fault) return true;
+  if (r.stream) return bodyIssue(r.method, r.status ?? 200, "stream");
   if (r.text === undefined && r.json === undefined)
     return (
       r.status !== undefined || {
@@ -66,10 +82,21 @@ export const validResponse = S.makeFilter(responseIssue, {
     oneOf: [
       {
         required: ["status"],
-        not: { anyOf: [{ required: ["text"] }, { required: ["json"] }] },
+        not: {
+          anyOf: ["text", "json", "stream", "fault"].map((k) => ({
+            required: [k],
+          })),
+        },
       },
       {
-        oneOf: [{ required: ["text"] }, { required: ["json"] }],
+        required: ["fault"],
+        not: {
+          anyOf: ["text", "json", "stream"].map((k) => ({ required: [k] })),
+        },
+      },
+      {
+        oneOf: ["text", "json", "stream"].map((k) => ({ required: [k] })),
+        not: { required: ["fault"] },
         properties: {
           status: { not: { enum: bodyless } },
         },
@@ -99,7 +126,10 @@ export const sequenceIssue = (
 ) => {
   if (r.method !== "HEAD") return true;
   const i = r.next?.findIndex(
-    (step) => step.text !== undefined || step.json !== undefined,
+    (step) =>
+      step.text !== undefined ||
+      step.json !== undefined ||
+      step.stream !== undefined,
   );
   return (
     i === undefined || i < 0 || { path: ["next", i], issue: "BODY_NOT_ALLOWED" }
@@ -109,11 +139,15 @@ export const validSequence = S.makeFilter(sequenceIssue, {
   toJsonSchema: () => ({
     if: { properties: { method: { const: "HEAD" } }, required: ["method"] },
     then: {
-      not: { anyOf: [{ required: ["text"] }, { required: ["json"] }] },
+      not: {
+        anyOf: ["text", "json", "stream"].map((k) => ({ required: [k] })),
+      },
       properties: {
         next: {
           items: {
-            not: { anyOf: [{ required: ["text"] }, { required: ["json"] }] },
+            not: {
+              anyOf: ["text", "json", "stream"].map((k) => ({ required: [k] })),
+            },
           },
         },
       },

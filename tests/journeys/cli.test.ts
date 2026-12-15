@@ -8,7 +8,7 @@ import { shell, socketDir } from "./shell";
 import { closed } from "../contracts/http";
 
 async function waitForIdleShutdown(session: string) {
-  const path = socketDir + "/v6-" + session + ".sock";
+  const path = socketDir + "/v7-" + session + ".sock";
   for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
   expect(existsSync(path)).toBeFalse();
 }
@@ -76,6 +76,9 @@ test("agent discovery lists the supported tools", async () => {
   expect(
     description(await invoke(0, "describe")).tools.map((t) => t.name),
   ).toEqual([
+    "explain",
+    "lint",
+    "importOpenApi",
     "validate",
     "start",
     "apply",
@@ -87,6 +90,7 @@ test("agent discovery lists the supported tools", async () => {
     "stop",
     "list",
     "rules",
+    "check",
     "requests",
     "verify",
     "waitFor",
@@ -112,7 +116,7 @@ test("CLI returns machine-readable invocation errors", async () => {
 test("a stale socket from a killed daemon is recoverable", async () => {
   const cli = shell();
   const p = cli.spawn("_daemon", cli.session);
-  const path = socketDir + "/v6-" + cli.session + ".sock";
+  const path = socketDir + "/v7-" + cli.session + ".sock";
   try {
     for (let i = 0; i < 120 && !existsSync(path); i++) await Bun.sleep(20);
     expect(existsSync(path)).toBeTrue();

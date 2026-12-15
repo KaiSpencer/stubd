@@ -1,3 +1,4 @@
+import { renderReport } from "./RunReport";
 import { Cause, Console, Effect, Option } from "effect";
 import { CliError } from "effect/cli";
 import type { Registration, Disposal, inspections } from "@stubd/core";
@@ -32,7 +33,7 @@ export function print(
               r.method,
               r.path,
               "→",
-              r.status,
+              r.status || "disconnect",
               "priority",
               r.priority,
               r.conditions.join(", ") || "default",
@@ -40,6 +41,8 @@ export function print(
           )
           .join("\n") || "No rules",
       );
+    case "RunReport":
+      return Console.log(renderReport(result) || "No checks configured");
     case "Verified":
       return Console.log("Verified", result.count, "requests");
     case "Cleared":

@@ -1,19 +1,20 @@
 // One delayed 503 followed by a sticky 204. An edit replaces both with 201.
+const TRANSITION: Bool;
 const RESERVE: Bool;
 const KEEP_PROGRESS: Bool;
 const KEEP_REVISION: Bool;
 struct State {
-    status: Nat, revision: Nat, pending: Bool, started: Bool,
+    changed: Bool, status: Nat, revision: Nat, pending: Bool, started: Bool,
     edited: Bool, reply: Nat,
 }
 impl State {
     action init() -> State {
-        State { status: 503, revision: 1, pending: false, started: false,
+        State { changed: false, status: 503, revision: 1, pending: false, started: false,
                 edited: false, reply: 0 }
     }
     action begin(self) -> State {
         require !self.started && !self.edited;
-        Self { ..self, started: true, pending: true, status: if RESERVE { 204 } else { 503 } }
+        Self { ..self, started: true, changed: TRANSITION, pending: true, status: if RESERVE { 204 } else { 503 } }
     }
     action repeat_save(self) -> State {
         require !self.edited;
@@ -40,6 +41,7 @@ impl State {
         any { self.begin(), self.repeat_save(), self.replace(),
               self.request(), self.finish(), self.cancel() }
     }
+    fn transitioned(self) -> Bool { self.changed == self.started }
     fn progress(self) -> Bool {
         if self.edited { self.status == 201 } else { !self.started || self.status == 204 }
     }
@@ -48,12 +50,13 @@ impl State {
     }
 }
 model engine {
+    const TRANSITION = true;
     const RESERVE = true;
     const KEEP_PROGRESS = true;
     const KEEP_REVISION = true;
     init = State::init;
     next = State::next;
-    invariants = [State::progress, State::revision_matches];
+    invariants = [State::transitioned, State::progress, State::revision_matches];
     deadlock = false;
 }
 model late_reservation {
@@ -70,4 +73,9 @@ model spurious_revision {
     ..engine;
     const KEEP_REVISION = false;
     expect = invariant(State::revision_matches);
+}
+model missing_transition {
+    ..engine;
+    const TRANSITION = false;
+    expect = invariant(State::transitioned);
 }

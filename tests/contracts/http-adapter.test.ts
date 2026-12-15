@@ -208,3 +208,38 @@ testEffect(
     expect(JSON.stringify(yield* history.requests())).not.toContain("secret");
   }),
 );
+
+testEffect(
+  "a pending request cannot populate a new check window",
+  TestClock.layer(),
+  Effect.gen(function* () {
+    const history = yield* makeHistory;
+    const reading = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    const counts = [0, 0];
+    let observe = () => {
+      counts[0] = 1;
+    };
+    const request = HttpServerRequest.fromWeb(new Request("http://localhost/"));
+    const resolve: Resolve = () =>
+      Effect.gen(function* () {
+        yield* Deferred.succeed(reading, undefined);
+        yield* Deferred.await(finish);
+        return miss;
+      });
+    const pending = yield* Effect.forkChild(
+      httpAdapter(resolve, history, () => observe).pipe(
+        Effect.provideService(HttpServerRequest.HttpServerRequest, request),
+      ),
+    );
+    yield* Deferred.await(reading);
+    yield* history.clear;
+    observe = () => {
+      counts[1] = 1;
+    };
+    yield* Deferred.succeed(finish, undefined);
+    yield* Fiber.join(pending);
+    expect(counts).toEqual([1, 0]);
+    expect((yield* history.requests()).requests).toHaveLength(0);
+  }),
+);

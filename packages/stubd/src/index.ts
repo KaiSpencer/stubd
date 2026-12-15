@@ -1,6 +1,8 @@
 import { Effect, Exit, Scope } from "effect";
 import {
   ServerClosed,
+  type RunReport,
+  type Explanation,
   type Rule,
   type ApplyOptions,
   type Applied,
@@ -34,6 +36,8 @@ export { Fixture, Http, Rule, Response } from "#model";
 import { routes, type Routes } from "./Routes.js";
 export interface StubServer
   extends AsyncDisposable, Routes<Promise<Registration>> {
+  readonly explain: (filter?: RequestFilter) => Promise<Explanation>;
+  readonly check: (strict?: boolean) => Promise<RunReport>;
   readonly requests: (
     filter?: RequestFilter,
   ) => Promise<readonly RecordedRequest[]>;
@@ -81,6 +85,8 @@ export function stub(port: ServerOptions = 0): Promise<StubServer> {
           : Effect.runPromise(operation);
       return {
         url: server.url,
+        explain: (filter?: RequestFilter) => run(server.explain(filter)),
+        check: (strict?: boolean) => run(server.check(strict)),
         requests: (filter?: RequestFilter) => run(server.requests(filter)),
         history: (filter?: RequestFilter) => run(server.history(filter)),
         verify: (filter: RequestFilter & { readonly times: number }) =>

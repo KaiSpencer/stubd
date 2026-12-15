@@ -160,7 +160,8 @@ testEffect(
     } as const;
     const old = yield* h.begin;
     yield* old.append(row);
-    expect((yield* Effect.flip(h.requests(filter)))._tag).toBe(
+    expect((yield* h.requests(filter)).requests).toHaveLength(0);
+    expect((yield* Effect.flip(h.requests({ query: filter.query })))._tag).toBe(
       "HistoryIncomplete",
     );
     const pending = yield* Effect.forkChild(h.waitFor(filter), {

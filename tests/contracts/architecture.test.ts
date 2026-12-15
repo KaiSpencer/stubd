@@ -6,7 +6,7 @@ const layers: Record<string, readonly string[]> = {
   "packages/runtime": ["@stubd/core"],
   "packages/platform-posix": ["@stubd/core", "node:net", "node:child_process"],
   "packages/platform-web": ["@stubd/core/engine"],
-  "packages/platform-bun": ["@stubd/runtime", "@effect/platform-bun"],
+  "packages/platform-bun": ["@stubd/platform-node", "@effect/platform-bun"],
   "packages/platform-node": [
     "@stubd/runtime",
     "@effect/platform-node",

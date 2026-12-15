@@ -1,9 +1,14 @@
-import { counters } from "./RunReport";
 import { makeServer } from "@stubd/runtime";
 import { platform } from "#platform";
-import { Clock, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import {
   type Failure,
+  Explanation,
+  explainHistory,
+  OpenApi,
+  importOpenApi,
+  lintFixture,
+  LintReport,
   FixtureSchema,
   decodeFixture,
   decodeGet,
@@ -70,7 +75,47 @@ export const validate = Effect.fn("Operations.validate")(function* (
   const fixture = yield* decodeFixture(raw);
   return Validated.make({ count: fixture.routes.length });
 });
+const explain = Effect.fn("Operations.explain")(function* (raw: unknown) {
+  const input = yield* Schema.decodeUnknownEffect(operations.requests.payload)(
+    raw,
+    strict,
+  ).pipe(Effect.mapError(invalid));
+  const client = yield* DaemonClient;
+  const history = yield* client.inspect.requests({ ...input, explain: true });
+  return explainHistory(history);
+});
 export const definitions = {
+  explain: {
+    payload: operations.requests.payload,
+    success: Explanation,
+    description:
+      "Explain retained matches and misses without printing captured data.",
+    example: ["explain", ":<port>"],
+    readOnly: true,
+    idempotent: true,
+    run: explain,
+  },
+  lint: {
+    payload: FixtureSchema,
+    success: LintReport,
+    description:
+      "Find shadowed rules, unreachable states and contradictory expectations.",
+    example: ["lint", "api.stubd.json"],
+    readOnly: true,
+    idempotent: true,
+    run: Effect.fn("Operations.lint")(function* (raw: unknown) {
+      return lintFixture(yield* decodeFixture(raw));
+    }),
+  },
+  importOpenApi: {
+    payload: OpenApi,
+    success: FixtureSchema,
+    description: "Convert an OpenAPI 3 JSON object to a v1 fixture offline.",
+    example: ["import-openapi", "openapi.json"],
+    readOnly: true,
+    idempotent: true,
+    run: importOpenApi,
+  },
   validate: {
     payload: FixtureSchema,
     success: Validated,
@@ -132,7 +177,7 @@ export const definitions = {
     run: stub,
     idempotent: false,
     description:
-      "Set a method and path with optional :name segments. Use match for query, headers, json or jsonExact and priority. Supply text or json, or status alone for no body. HEAD, 204, 205 and 304 require no body. Set template to true for dynamic text or JSON values. Use next for subsequent responses (last repeats), delayMs for latency, and ttlMs to expire a new port 0 listener.",
+      "Set a method and path with optional :name segments. Use match for query, headers, json or jsonExact and priority. Supply text, json, stream, fault (reset or drop), or status alone for no body. Use match.state and setState for scenarios. HEAD, 204, 205 and 304 require no body. Set template to true for dynamic text or JSON values. Use next for subsequent responses (last repeats), delayMs for latency, and ttlMs to expire a new port 0 listener.",
     example: [
       "post",
       ":0/items",
@@ -163,6 +208,12 @@ export const definitions = {
     (c, i) => c.rules(i),
     "List active rule IDs, paths, conditions, priorities and statuses.",
     ["rules", ":<port>"],
+  ),
+  check: inspection(
+    operations.check,
+    (c, i) => c.check(i),
+    "Check current fixture expectations. Set strict to include unmatched requests.",
+    ["check", ":<port>"],
   ),
   requests: inspection(
     operations.requests,
@@ -206,18 +257,10 @@ export const temporary = Effect.fn("Operations.temporary")(function* (
   strictMode: boolean,
 ) {
   const fixture = yield* decodeFixture(raw);
-  const checks = counters(fixture, strictMode, yield* Clock.Clock);
-  const enabled = strictMode || fixture.routes.some((route) => route.expect);
-  const server = yield* makeServer(
-    0,
-    fixture,
-    enabled ? checks.observe : undefined,
-  ).pipe(Effect.provide(platform));
-  // Initial replace returns rule IDs in fixture order, including unnamed routes.
-  const applied = server.initialResult;
-  if (!applied || applied.routes.length !== fixture.routes.length)
-    return yield* Effect.die("Missing initial fixture rules");
-  for (const [index, route] of applied.routes.entries())
-    checks.register(index, route.ruleId);
-  return { port: server.port, url: server.url, report: checks.report };
+  const server = yield* makeServer(0, fixture).pipe(Effect.provide(platform));
+  return {
+    port: server.port,
+    url: server.url,
+    report: (code: number) => server.report(code, strictMode),
+  };
 });

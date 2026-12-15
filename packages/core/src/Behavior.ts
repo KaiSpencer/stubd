@@ -78,15 +78,48 @@ export const Body = S.TaggedUnion({
   Json: { value: S.Json },
 });
 export const Delay = S.Int.check(S.isBetween({ minimum: 0, maximum: 60000 }));
+export const StateName = S.String.check(S.isMinLength(1), S.isMaxLength(80));
+export const StreamSpec = S.Struct({
+  chunks: S.NonEmptyArray(S.NonEmptyString).check(S.isMaxLength(1000)),
+  intervalMs: S.optionalKey(Delay),
+  sse: S.optionalKey(S.Boolean),
+  interrupt: S.optionalKey(S.Boolean),
+});
+export const delivery = {
+  setState: S.optionalKey(StateName),
+  fault: S.optionalKey(
+    S.Literals(["reset", "drop"]).annotate({
+      description:
+        "Close the socket before sending headers. Reset requests a TCP reset where supported.",
+    }),
+  ),
+  stream: S.optionalKey(
+    StreamSpec.annotate({
+      description:
+        "Send text chunks with optional spacing, SSE data framing and interruption.",
+    }),
+  ),
+};
+export const chunkText = (chunk: string, sse = false) =>
+  sse
+    ? chunk
+        .split(/\r\n?|\n/)
+        .map((line) => "data: " + line)
+        .join("\n") + "\n\n"
+    : chunk;
 const fields = S.Struct({
+  ...delivery,
   delayMs: S.optionalKey(Delay),
   status: Status,
   headers: Headers,
   body: Body,
 }).check(
   S.makeFilter(
-    ({ status, body }) =>
-      body._tag === "Empty" || bodyIssue(undefined, status, "body"),
+    ({ status, body, fault, stream }) =>
+      !(fault && stream) &&
+      (!(fault || stream) || body._tag === "Empty") &&
+      ((body._tag === "Empty" && !stream) ||
+        bodyIssue(undefined, status, "body")),
   ),
 );
 
@@ -122,6 +155,15 @@ export class HttpResponse extends S.Class<HttpResponse, Pipeable.Pipeable>(
     const headers = Object.fromEntries(
       Object.entries(this.headers).map(([k, v]) => [k.toLowerCase(), v.trim()]),
     );
+    if (this.stream) {
+      Object.assign(this, {
+        stream: Object.freeze({
+          ...this.stream,
+          chunks: Object.freeze([...this.stream.chunks]),
+        }),
+      });
+      headers["content-type"] ??= this.stream.sse ? "text/event-stream" : type;
+    }
     if (body._tag !== "Empty") headers["content-type"] ??= type;
     this.#content =
       body._tag === "Empty"

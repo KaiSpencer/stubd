@@ -1,6 +1,7 @@
 import { Effect, Schema as S } from "effect";
 import {
   Conditions,
+  StateName,
   Expectation,
   Method,
   Path,
@@ -21,7 +22,7 @@ const Name = S.String.check(
   }),
 );
 const empty = {
-  not: { anyOf: [{ required: ["json"] }, { required: ["text"] }] },
+  not: { anyOf: ["text", "json", "stream"].map((k) => ({ required: [k] })) },
 };
 const Route = S.Struct({
   name: S.optionalKey(
@@ -33,7 +34,7 @@ const Route = S.Struct({
   expect: S.optionalKey(
     Expectation.annotate({
       description:
-        "Checked by stubd run after the command exits. Omit to allow any count.",
+        "Checked by stubd run and stubd check. Omit to allow any count.",
       examples: [{ times: 2 }],
     }),
   ),
@@ -48,11 +49,13 @@ const Route = S.Struct({
     }),
   ),
   match: S.optionalKey(
-    Conditions.check(validConditions).annotate({
-      description:
-        "All supplied conditions must match. Choose either json or jsonExact.",
-      examples: [{ json: { amount: 5 } }],
-    }),
+    S.Struct({ ...Conditions.fields, state: S.optionalKey(StateName) })
+      .check(validConditions)
+      .annotate({
+        description:
+          "All supplied conditions must match. Choose either json or jsonExact.",
+        examples: [{ json: { amount: 5 } }],
+      }),
   ),
   template: S.optionalKey(
     S.Boolean.annotate({
@@ -67,7 +70,7 @@ const Route = S.Struct({
     .check(validResponse)
     .annotate({
       description:
-        "Return a status, text or JSON. The status defaults to 200 for a body.",
+        "Return a status, text, JSON, stream or connection fault. Bodies default to status 200.",
       examples: [{ status: 503, next: [{ status: 201 }] }],
     }),
 }).check(
@@ -79,7 +82,8 @@ const Route = S.Struct({
         ...(r.response.next ?? []),
       ].entries()) {
         const path = i ? ["response", "next", i - 1] : ["response"];
-        if (step.json === undefined && step.text === undefined) continue;
+        if (step.json === undefined && step.text === undefined && !step.stream)
+          continue;
         if (r.method === "HEAD")
           issues.push({ path, issue: "BODY_NOT_ALLOWED" });
         if (r.template !== false) {
@@ -206,7 +210,18 @@ export const jsonSchema = () => {
     $defs: doc.definitions,
   };
 };
-const step = ({ body, status, headers, delayMs }: HttpResponse) => ({
+const step = ({
+  body,
+  status,
+  headers,
+  delayMs,
+  stream,
+  fault,
+  setState,
+}: HttpResponse) => ({
+  ...(stream ? { stream } : {}),
+  ...(fault ? { fault } : {}),
+  ...(setState ? { setState } : {}),
   status,
   headers,
   ...(delayMs === undefined ? {} : { delayMs }),

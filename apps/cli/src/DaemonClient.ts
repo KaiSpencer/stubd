@@ -99,6 +99,7 @@ export class DaemonClient extends Context.Service<
             export: (i) => inspect((c) => c.export(i)),
             list: () =>
               inspect((c) => c.list({}), 0, Listeners.make({ ports: [] })),
+            check: (i) => inspect((c) => c.check(i)),
             rules: (i) => inspect((c) => c.rules(i)),
             requests: (i) => inspect((c) => c.requests(i)),
             verify: (i) => inspect((c) => c.verify(i)),

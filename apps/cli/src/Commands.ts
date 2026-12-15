@@ -37,7 +37,7 @@ const route = (method: Method) =>
     Command.withDescription(
       "Serve " +
         method +
-        " on :port/path. Use :0 for an ephemeral port. Supply --text, --json or just --status. Repeat --header 'Name: value' for distinct headers. Use --template to interpolate response values, --delay-ms for latency, repeat --then with JSON responses, and set --ttl-ms on :0 to expire the listener.",
+        " on :port/path. Use :0 for an ephemeral port. Supply --text, --json, --stream JSON, --fault reset|drop or just --status. Use --state and --set-state for scenarios. Repeat --header 'Name: value' for distinct headers. Use --template to interpolate response values, --delay-ms for latency, repeat --then with JSON responses, and set --ttl-ms on :0 to expire the listener.",
     ),
   );
 
@@ -77,6 +77,76 @@ export const root = (
   Command.make("stubd").pipe(
     Command.withSubcommands([
       ...methods.map(route),
+      Command.make("import-openapi", { file, format }, (o) =>
+        Effect.gen(function* () {
+          const fixture = yield* Operations.definitions.importOpenApi.run(
+            yield* Files.load(o.file),
+          );
+          yield* Console.log(
+            JSON.stringify(fixture, null, o.format === "json" ? 0 : 2),
+          );
+        }),
+      ).pipe(
+        Command.withDescription(
+          Operations.definitions.importOpenApi.description,
+        ),
+      ),
+      Command.make("lint", { file, format }, (o) =>
+        Effect.gen(function* () {
+          const result = yield* Operations.definitions.lint.run(
+            yield* Files.load(o.file),
+          );
+          if (result.issues.length) setExitCode(2);
+          yield* Console.log(
+            o.format === "json"
+              ? JSON.stringify(result)
+              : result.issues
+                  .map(
+                    (i) =>
+                      "routes[" +
+                      i.index +
+                      "] " +
+                      i.code +
+                      (i.related === undefined
+                        ? ""
+                        : " (routes[" + i.related + "])"),
+                  )
+                  .join("\n") || "No issues",
+          );
+        }),
+      ).pipe(Command.withDescription(Operations.definitions.lint.description)),
+      Command.make("explain", filtered, (o) =>
+        Effect.gen(function* () {
+          const result = yield* Operations.definitions.explain.run(
+            yield* filters(o),
+          );
+          yield* Console.log(
+            o.format === "json"
+              ? JSON.stringify(result)
+              : [
+                  ...(result.dropped
+                    ? [result.dropped + " earlier requests dropped"]
+                    : []),
+                  ...result.requests.map((r) =>
+                    [
+                      "#" +
+                        r.id +
+                        " " +
+                        r.method +
+                        " " +
+                        (r.winner ?? "unmatched") +
+                        " → " +
+                        (r.status || "disconnected"),
+                      ...r.reasons,
+                      r.suggestion,
+                    ].join("\n  "),
+                  ),
+                ].join("\n") || "No requests",
+          );
+        }).pipe(Effect.provide(DaemonClient.layer(o.session))),
+      ).pipe(
+        Command.withDescription(Operations.definitions.explain.description),
+      ),
       Command.make("validate", { file, format }, (o) =>
         Effect.gen(function* () {
           const result = yield* Operations.validate(yield* Files.load(o.file));
@@ -251,6 +321,22 @@ export const root = (
       Command.make("capture", captureArgs, (o) =>
         inspect(capture, o, captureInput(o)),
       ).pipe(Command.withDescription(capture.description)),
+      Command.make(
+        "check",
+        {
+          ...addressed,
+          strict: Flag.Boolean("strict").pipe(Flag.withDefault(false)),
+        },
+        (o) =>
+          Effect.gen(function* () {
+            const result = yield* Operations.definitions.check.run({
+              ...(yield* stopTarget(o.address)),
+              strict: o.strict,
+            });
+            yield* print(result, o.format);
+            setExitCode(result.exitCode);
+          }).pipe(Effect.provide(DaemonClient.layer(o.session))),
+      ).pipe(Command.withDescription(Operations.definitions.check.description)),
       Command.make("requests", filtered, (o) =>
         inspect(requests, o, filters(o)),
       ).pipe(Command.withDescription(requests.description)),
@@ -312,7 +398,7 @@ export const root = (
                     "--format",
                     "json",
                   ],
-                  explain: [
+                  requestDetails: [
                     "requests",
                     ":<port>",
                     "--explain",

@@ -25,6 +25,8 @@ export const host = Effect.gen(function* () {
             Effect.flatMap(session.listener(port), (s) => s.export),
           stop: session.stop,
           list: () => session.list,
+          check: ({ port, strict }) =>
+            Effect.flatMap(session.listener(port), (s) => s.check(strict)),
           rules: ({ port, owner }) =>
             Effect.flatMap(session.listener(port), (s) =>
               owner !== undefined && s.owner !== owner

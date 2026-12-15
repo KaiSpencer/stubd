@@ -178,6 +178,7 @@ testEffect(
       export: () => Effect.die("unexpected"),
 
       list: () => Effect.die("unexpected"),
+      check: () => Effect.die("unexpected"),
       rules: () => Effect.die("unexpected"),
       requests: () => Effect.die("unexpected"),
       verify: () => Effect.die("unexpected"),

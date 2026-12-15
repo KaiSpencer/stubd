@@ -39,29 +39,74 @@
                 "description": "Exact request count. Use zero to forbid a match.",
                 "examples": [1, 2, 0]
               },
+              "maxRetries": {
+                "type": "integer",
+                "minimum": 0,
+                "exclusiveMaximum": 9007199254740991,
+                "description": "Require one call and at most this many retries."
+              },
+              "after": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A named route must have matched before this route."
+              },
+              "backoffMs": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "minItems": 1,
+                "items": {
+                  "type": "integer",
+                  "maximum": 9007199254740991,
+                  "exclusiveMinimum": 0
+                },
+                "description": "Minimum wait after each response is ready. The last value repeats."
+              },
               "minIntervalMs": {
                 "type": "integer",
                 "maximum": 9007199254740991,
                 "exclusiveMinimum": 0,
-                "description": "Minimum milliseconds between consecutive matches of this route. Requires times of at least 2.",
+                "description": "Minimum milliseconds between consecutive matching decisions.",
                 "examples": [1000]
               }
             },
-            "required": ["times"],
             "additionalProperties": false,
             "allOf": [
               {
+                "oneOf": [
+                  {
+                    "required": ["times"]
+                  },
+                  {
+                    "required": ["maxRetries"]
+                  }
+                ],
                 "if": {
-                  "required": ["minIntervalMs"]
+                  "anyOf": [
+                    {
+                      "required": ["minIntervalMs"]
+                    },
+                    {
+                      "required": ["backoffMs"]
+                    }
+                  ]
                 },
                 "then": {
                   "properties": {
                     "times": {
                       "minimum": 2
+                    },
+                    "maxRetries": {
+                      "minimum": 1
                     }
                   }
                 },
-                "description": "Checked by stubd run after the command exits. Omit to allow any count.",
+                "description": "Checked by stubd run and stubd check. Omit to allow any count.",
                 "examples": [
                   {
                     "times": 2
@@ -153,6 +198,11 @@
                     "amount": 5
                   }
                 ]
+              },
+              "state": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
               }
             },
             "additionalProperties": false,
@@ -179,6 +229,50 @@
           "response": {
             "type": "object",
             "properties": {
+              "setState": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "fault": {
+                "type": "string",
+                "enum": ["reset", "drop"],
+                "description": "Close the socket before sending headers. Reset requests a TCP reset where supported."
+              },
+              "stream": {
+                "type": "object",
+                "properties": {
+                  "chunks": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ],
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "maxItems": 1000
+                  },
+                  "intervalMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 60000
+                  },
+                  "sse": {
+                    "type": "boolean"
+                  },
+                  "interrupt": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["chunks"],
+                "additionalProperties": false,
+                "description": "Send text chunks with optional spacing, SSE data framing and interruption."
+              },
               "delayMs": {
                 "type": "integer",
                 "minimum": 0,
@@ -239,6 +333,50 @@
                   {
                     "type": "object",
                     "properties": {
+                      "setState": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "fault": {
+                        "type": "string",
+                        "enum": ["reset", "drop"],
+                        "description": "Close the socket before sending headers. Reset requests a TCP reset where supported."
+                      },
+                      "stream": {
+                        "type": "object",
+                        "properties": {
+                          "chunks": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ],
+                            "minItems": 1,
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "maxItems": 1000
+                          },
+                          "intervalMs": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 60000
+                          },
+                          "sse": {
+                            "type": "boolean"
+                          },
+                          "interrupt": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["chunks"],
+                        "additionalProperties": false,
+                        "description": "Send text chunks with optional spacing, SSE data framing and interruption."
+                      },
                       "delayMs": {
                         "type": "integer",
                         "minimum": 0,
@@ -307,6 +445,28 @@
                                 },
                                 {
                                   "required": ["json"]
+                                },
+                                {
+                                  "required": ["stream"]
+                                },
+                                {
+                                  "required": ["fault"]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "required": ["fault"],
+                            "not": {
+                              "anyOf": [
+                                {
+                                  "required": ["text"]
+                                },
+                                {
+                                  "required": ["json"]
+                                },
+                                {
+                                  "required": ["stream"]
                                 }
                               ]
                             }
@@ -318,8 +478,14 @@
                               },
                               {
                                 "required": ["json"]
+                              },
+                              {
+                                "required": ["stream"]
                               }
                             ],
+                            "not": {
+                              "required": ["fault"]
+                            },
                             "properties": {
                               "status": {
                                 "not": {
@@ -337,6 +503,50 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "setState": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "fault": {
+                      "type": "string",
+                      "enum": ["reset", "drop"],
+                      "description": "Close the socket before sending headers. Reset requests a TCP reset where supported."
+                    },
+                    "stream": {
+                      "type": "object",
+                      "properties": {
+                        "chunks": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          ],
+                          "minItems": 1,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "maxItems": 1000
+                        },
+                        "intervalMs": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 60000
+                        },
+                        "sse": {
+                          "type": "boolean"
+                        },
+                        "interrupt": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["chunks"],
+                      "additionalProperties": false,
+                      "description": "Send text chunks with optional spacing, SSE data framing and interruption."
+                    },
                     "delayMs": {
                       "type": "integer",
                       "minimum": 0,
@@ -405,6 +615,28 @@
                               },
                               {
                                 "required": ["json"]
+                              },
+                              {
+                                "required": ["stream"]
+                              },
+                              {
+                                "required": ["fault"]
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "required": ["fault"],
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": ["text"]
+                              },
+                              {
+                                "required": ["json"]
+                              },
+                              {
+                                "required": ["stream"]
                               }
                             ]
                           }
@@ -416,8 +648,14 @@
                             },
                             {
                               "required": ["json"]
+                            },
+                            {
+                              "required": ["stream"]
                             }
                           ],
+                          "not": {
+                            "required": ["fault"]
+                          },
                           "properties": {
                             "status": {
                               "not": {
@@ -453,6 +691,28 @@
                         },
                         {
                           "required": ["json"]
+                        },
+                        {
+                          "required": ["stream"]
+                        },
+                        {
+                          "required": ["fault"]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "required": ["fault"],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": ["text"]
+                        },
+                        {
+                          "required": ["json"]
+                        },
+                        {
+                          "required": ["stream"]
                         }
                       ]
                     }
@@ -464,8 +724,14 @@
                       },
                       {
                         "required": ["json"]
+                      },
+                      {
+                        "required": ["stream"]
                       }
                     ],
+                    "not": {
+                      "required": ["fault"]
+                    },
                     "properties": {
                       "status": {
                         "not": {
@@ -475,7 +741,7 @@
                     }
                   }
                 ],
-                "description": "Return a status, text or JSON. The status defaults to 200 for a body.",
+                "description": "Return a status, text, JSON, stream or connection fault. Bodies default to status 200.",
                 "examples": [
                   {
                     "status": 503,
@@ -507,10 +773,13 @@
                   "not": {
                     "anyOf": [
                       {
+                        "required": ["text"]
+                      },
+                      {
                         "required": ["json"]
                       },
                       {
-                        "required": ["text"]
+                        "required": ["stream"]
                       }
                     ]
                   },
@@ -520,10 +789,13 @@
                         "not": {
                           "anyOf": [
                             {
+                              "required": ["text"]
+                            },
+                            {
                               "required": ["json"]
                             },
                             {
-                              "required": ["text"]
+                              "required": ["stream"]
                             }
                           ]
                         }
