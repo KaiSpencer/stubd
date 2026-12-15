@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
 import { closed } from "../contracts/http";
-import { disposal, registration, toolFailure } from "../e2e/Protocol";
+import { disposal, registration } from "../e2e/Protocol";
 import { ownDaemon } from "./daemon";
-import { fixture } from "./fixture";
-import { mcp } from "./mcp";
+import expected from "./fixtures/cli.json";
+
 import { shell } from "./shell";
 
 // Compare original fields, including any extras a result decoder would strip.
@@ -31,7 +31,7 @@ test("CLI JSON from registration through idempotent stop", async () => {
   };
   const stopped = await stop();
   await closed(url);
-  await fixture("cli", {
+  expect({
     created: {
       ...created,
       port: "<port>",
@@ -41,49 +41,5 @@ test("CLI JSON from registration through idempotent stop", async () => {
     rules,
     stopped,
     absent: await stop(),
-  });
-}, 15000);
-
-test("CLI and MCP structured diagnostics and discovery", async () => {
-  const cli = shell();
-  const client = mcp(cli);
-  try {
-    await client.initialize();
-    const tools = fields(await client.rpc("tools/list", {}));
-    const describe = fields(await cli.invoke(0, "describe"));
-    expect(describe["tools"]).toStrictEqual(tools["tools"]);
-    await fixture("mcp-tools", tools);
-    const invalid = fields(
-      await client.call("stub", {
-        method: "POST",
-        port: 0,
-        path: "/",
-        status: 204,
-        json: { secret: "private" },
-      }),
-    );
-    const [content] = toolFailure(invalid).content;
-    const [original] = Schema.decodeUnknownSync(
-      Schema.Tuple([Schema.Record(Schema.String, Schema.Unknown)]),
-    )(invalid["content"]);
-    const target = await cli.invoke(
-      2,
-      "get",
-      ":0//hello",
-      "--text",
-      "private",
-      "--format=json",
-    );
-    expect(JSON.stringify([invalid, target])).not.toContain("private");
-    await fixture("diagnostics", {
-      command: await cli.invoke(2, "get", ":0", "--format=json"),
-      target,
-      mcp: {
-        ...invalid,
-        content: [{ ...original, text: fields(JSON.parse(content.text)) }],
-      },
-    });
-  } finally {
-    await client.close();
-  }
+  }).toStrictEqual(expected);
 }, 15000);

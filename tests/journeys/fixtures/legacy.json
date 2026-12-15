@@ -1,6 +1,0 @@
-{
-  "_tag": "IncompatibleProtocol",
-  "code": "INCOMPATIBLE_PROTOCOL",
-  "message": "This session is running an older daemon protocol.",
-  "suggestion": "Stop its listeners with the previous CLI or choose a different --session."
-}

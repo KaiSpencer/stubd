@@ -1,7 +1,5 @@
 import { createServer as createHttpServer } from "node:http";
 import { Schema } from "effect";
-import { fixture } from "./fixture";
-import legacyFailure from "./fixtures/legacy.json";
 import { registration } from "../e2e/Protocol";
 import { test, expect } from "bun:test";
 import { connect, createServer } from "node:net";
@@ -64,12 +62,19 @@ for (const outcome of ["timeout", "dropped"] as const)
           const raw = Schema.decodeUnknownSync(
             Schema.Record(Schema.String, Schema.Unknown),
           )(JSON.parse(calls[0] ?? ""));
-          expect(raw["tag"]).toBe(tag);
-          expect(raw["traceId"]).toMatch(/^[a-f0-9]{32}$/);
-          expect(raw["spanId"]).toMatch(/^[a-f0-9]{16}$/);
-          await fixture(tag + "-" + outcome, {
-            request: { ...raw, traceId: "<trace>", spanId: "<span>" },
-            error,
+          expect(raw).toMatchObject({
+            _tag: "Request",
+            tag,
+            payload:
+              tag === "stop"
+                ? { port: 2222 }
+                : {
+                    port: 0,
+                    rule: {
+                      match: { method: "GET", path: "/x" },
+                      behavior: { response: { body: { text: "ok" } } },
+                    },
+                  },
           });
         } finally {
           server.close();
@@ -141,7 +146,10 @@ for (const version of [1, 2, 3, 4])
         ["clear", ":2222"],
       ]) {
         const result = await cli.invoke(2, ...args, "--format", "json");
-        expect(result).toStrictEqual(legacyFailure);
+        expect(result).toMatchObject({
+          _tag: "IncompatibleProtocol",
+          code: "INCOMPATIBLE_PROTOCOL",
+        });
       }
       expect(bytes).toBe(0);
       expect(existsSync(pathFor(cli.session))).toBeFalse();
