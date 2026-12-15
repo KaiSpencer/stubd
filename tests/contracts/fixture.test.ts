@@ -303,3 +303,29 @@ test("typed render failures stay on the winning rule and never fall through", as
   });
   expect(JSON.stringify(rows)).not.toContain("private");
 });
+
+test("reload preserves the selected template step and records each serving revision", async () => {
+  const route = {
+    ...user,
+    response: {
+      text: "first {{params.id}}",
+      next: [{ text: "next {{params.id}}" }],
+    },
+  };
+  await using api = await stub({ fixture: { version: 1, routes: [route] } });
+  const read = (id: string) =>
+    fetch(api.url + "/users/" + id).then((r) => r.text());
+  expect(await read("a")).toBe("first a");
+  const updated = await api.apply({
+    version: 1,
+    routes: [{ ...route, priority: 1 }],
+  });
+  expect(await read("b")).toBe("next b");
+  const reset = await api.reset({ name: "user" });
+  expect(await read("c")).toBe("first c");
+  expect((await api.requests()).map((r) => r.revision)).toEqual([
+    1,
+    updated.revision,
+    reset.revision,
+  ]);
+});

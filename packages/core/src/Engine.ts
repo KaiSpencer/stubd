@@ -1,3 +1,6 @@
+import { compileMatcher } from "./CompiledMatcher.js";
+import { candidates, order } from "./Precedence.js";
+import { responseSteps } from "./ResponseSteps.js";
 import { compileTemplate } from "./Template.js";
 import { Effect, Equal, HashMap, Option, Ref, Schema as S } from "effect";
 import {
@@ -6,17 +9,12 @@ import {
   type Change,
   type RuleData,
   Decision,
-  normalize,
-  parameter,
-  label,
-  pathMatches,
   parseQuery,
   checkFields,
   checkBody,
   needsJson,
   isJsonType,
   type Evidence,
-  type Conditions,
 } from "./RuleData.js";
 export * from "./RuleData.js";
 export const RequestView = S.Struct({
@@ -35,6 +33,7 @@ export class BodyUnavailable extends S.TaggedError<BodyUnavailable>()(
     reason: S.Literals(["unsupported", "too-large", "timeout", "unavailable"]),
   },
 ) {}
+export const maxExplanations = 5;
 export type Trace = {
   revision?: number;
   ruleId?: string;
@@ -46,114 +45,24 @@ export type Resolve = (
   trace?: Trace,
 ) => Effect.Effect<Decision, EngineClosed | BodyUnavailable>;
 const unmatched = Object.freeze(Decision.cases.Unmatched.make({}));
-function leaves(value: S.Json): number {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    return 1;
-  return Math.max(
-    1,
-    Object.values(value).reduce<number>((n, v) => n + leaves(v), 0),
-  );
-}
-function weight(o: Conditions) {
-  return (
-    Object.values(o.query ?? {}).reduce(
-      (n, v) => n + (typeof v === "string" ? 1 : v.length),
-      0,
-    ) +
-    Object.keys(o.headers ?? {}).length +
-    (o.json !== undefined
-      ? leaves(o.json)
-      : o.jsonExact !== undefined
-        ? leaves(o.jsonExact)
-        : 0)
-  );
-}
-function bodySummary(o: Conditions) {
-  const kind = o.json !== undefined ? "json" : "jsonExact";
-  const value = o[kind];
-  if (value === undefined) return [];
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    return [kind];
-  const keys = Object.keys(value);
-  return keys.length ? keys.map((key) => kind + "." + label(key)) : [kind];
-}
 const compile = (rule: NamedRule, sequence: number) => {
-  const { method, path } = rule.match;
-  const { priority = 0, ...conditions } = normalize(rule.match.options ?? {});
-  const parts = path.split("/");
-  const params = parts.filter(parameter).length;
-  // Parameter names are labels. Use null so a literal colon stays distinct.
-  const shape = parts.map((p) => (parameter(p) ? null : p));
-  const identity = JSON.stringify([shape, conditions]);
-  const bucket = method + (params ? " template " + parts.length : " " + path);
-  const summary = [
-    ...Object.keys(conditions.query ?? {}).map((k) => "query." + label(k)),
-    ...Object.keys(conditions.headers ?? {}).map((k) => "header." + k),
-    ...bodySummary(conditions),
-  ];
+  const steps = responseSteps(rule.behavior);
   return {
+    ...compileMatcher(rule.match),
     rule,
-    method,
-    programs: rule.template
-      ? [
-          rule.behavior.response,
-          ...(rule.behavior._tag === "Sequence" ? rule.behavior.next : []),
-        ].map((r) => compileTemplate(path, r))
-      : undefined,
-    path,
-    identity,
-    bucket,
-    params,
-    conditions,
-    summary: Object.freeze(summary),
-    priority,
-    score: weight(conditions),
     sequence,
     ruleId: "r" + sequence,
-    // Unchanged matchers may share this cursor across a reload.
-    responses: Object.freeze(
-      rule.behavior._tag === "Sequence"
-        ? ([rule.behavior.response, ...rule.behavior.next] as const)
-        : ([rule.behavior.response] as const),
-    ),
-    progress: { cursor: 0 },
+    steps,
+    programs: rule.template
+      ? steps.responses.map((response) =>
+          compileTemplate(rule.match.path, response),
+        )
+      : undefined,
   };
 };
 type Entry = ReturnType<typeof compile>;
-const currentResponse = (entry: Entry) =>
-  entry.responses[entry.progress.cursor] ?? entry.responses[0];
 type Rules = HashMap.HashMap<string, readonly Entry[]>;
-const order = (a: Entry, b: Entry) =>
-  b.priority - a.priority ||
-  a.params - b.params ||
-  b.score - a.score ||
-  Number(b.conditions.jsonExact !== undefined) -
-    Number(a.conditions.jsonExact !== undefined) ||
-  b.sequence - a.sequence;
-const candidates = (rules: Rules, method: string, path: string) => {
-  const exact = Option.getOrElse(
-    HashMap.get(rules, method + " " + path),
-    () => [],
-  );
-  const patterns = HashMap.get(
-    rules,
-    method + " template " + path.split("/").length,
-  );
-  if (Option.isNone(patterns)) return exact;
-  // Both buckets are already ordered. Merge without re-sorting on every hit.
-  const result: Entry[] = [];
-  let index = 0;
-  for (const pattern of patterns.value) {
-    if (!pathMatches(pattern.path, path)) continue;
-    let literal = exact[index];
-    while (literal && order(literal, pattern) < 0) {
-      result.push(literal);
-      literal = exact[++index];
-    }
-    result.push(pattern);
-  }
-  return result.concat(exact.slice(index));
-};
+
 export const make = Effect.gen(function* () {
   const state = yield* Ref.make(Option.some<Rules>(HashMap.empty()));
   let sequence = 0,
@@ -197,10 +106,8 @@ export const make = Effect.gen(function* () {
       if (!issue) {
         if (trace) trace.ruleId = entry.ruleId;
         // Reserve the winning step synchronously after any lazy body read.
-        const program = entry.programs?.[entry.progress.cursor];
-        const response = currentResponse(entry);
-        if (entry.progress.cursor + 1 < entry.responses.length)
-          entry.progress.cursor++;
+        const program = entry.programs?.[entry.steps.index()];
+        const response = entry.steps.reserve();
         if (program) {
           if (program.body && !body) {
             if (!read)
@@ -217,6 +124,8 @@ export const make = Effect.gen(function* () {
               : {}),
           });
           if (typeof result === "string") {
+            if (trace && trace.explanations.length === maxExplanations)
+              trace.explanations.pop();
             trace?.explanations.push(result);
             return Decision.cases.Respond.make({
               response: new HttpResponse({
@@ -230,7 +139,7 @@ export const make = Effect.gen(function* () {
         }
         return Object.freeze(Decision.cases.Respond.make({ response }));
       }
-      if (trace && trace.explanations.length < 5)
+      if (trace && trace.explanations.length < maxExplanations)
         trace.explanations.push(entry.ruleId + " " + issue);
     }
     if (trace && !entries.length)
@@ -259,7 +168,7 @@ export const make = Effect.gen(function* () {
           prev.rule.name === next.rule.name &&
           prev.priority === next.priority &&
           prev.path === next.path &&
-          Equal.equals(prev.responses, next.responses)
+          Equal.equals(prev.steps.responses, next.steps.responses)
         )
           return [
             Option.some({ action: "unchanged" as const, ruleId: prev.ruleId }),
@@ -294,7 +203,7 @@ export const make = Effect.gen(function* () {
     rules: entries.map((entry) => ({
       method: entry.method,
       path: entry.path,
-      status: currentResponse(entry).status,
+      status: entry.steps.peek().status,
       priority: entry.priority,
       ruleId: entry.ruleId,
       conditions: entry.summary,
@@ -357,11 +266,11 @@ export const make = Effect.gen(function* () {
         if (prev) {
           e.ruleId = prev.ruleId;
           if (
-            Equal.equals(e.responses, prev.responses) &&
+            Equal.equals(e.steps.responses, prev.steps.responses) &&
             e.path === prev.path &&
             e.rule.template === prev.rule.template
           ) {
-            e.progress = prev.progress;
+            e.steps = prev.steps;
             if (prev.priority === e.priority && prev.rule.name === rule.name)
               unchanged++;
             else updated++;
@@ -422,7 +331,8 @@ export const make = Effect.gen(function* () {
         else {
           count++;
           ruleId = e.ruleId;
-          if (!remove) next.push({ ...e, progress: { cursor: 0 } });
+          if (!remove)
+            next.push({ ...e, steps: responseSteps(e.rule.behavior) });
         }
       }
       if (!count && (selector.name || selector.ruleId))
