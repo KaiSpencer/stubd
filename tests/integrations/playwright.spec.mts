@@ -61,23 +61,51 @@ test.describe("retries", () => {
     if (!info.retry) throw Error("retry me");
   });
 });
-test("count failure", async ({ api }) => {
-  await expect(api).toHaveReceived("GET", "/missing", { times: 2 });
+
+test("explains incorrect counts", async ({ api }) => {
+  await expect(
+    expect(api).toHaveReceived("GET", "/missing", { times: 2 }),
+  ).rejects.toThrow("Expected GET /missing exactly 2 times, received 0.");
 });
-strict("strict failure", async ({ api }) => {
-  await fetch(api.url + "/miss");
-});
-strict("original failure", async ({ api }) => {
-  const secret = "secret-";
-  await api.capture(true, { query: true, headers: ["X-Test"] });
-  await fetch(api.url + "/" + secret + "path?q=" + secret + "query", {
-    method: "POST",
-    headers: { "X-Test": secret + "header" },
-    body: secret + "body",
-  });
-  throw Error("original problem");
-});
-test("overflow", async ({ api }) => {
+
+test("negation cannot mask incomplete history", async ({ api }) => {
   for (let i = 0; i < 101; i++) await fetch(api.url + "/miss");
-  await expect(api).not.toHaveReceived("GET", "/miss");
+  await expect(
+    expect(api).not.toHaveReceived("GET", "/miss"),
+  ).rejects.toMatchObject({ _tag: "HistoryIncomplete", dropped: 1 });
 });
+
+strict(
+  "strict mode rejects an unmatched request at teardown",
+  async ({ api }) => {
+    await fetch(api.url + "/miss");
+    test.fail();
+  },
+);
+
+base(
+  "attaches redacted diagnostics without replacing the failure",
+  async ({}, info) => {
+    const { api } = stubdFixtures({ strict: true });
+    await expect(
+      api(
+        {},
+        async (server) => {
+          await server.capture(true, { query: true, headers: ["X-Test"] });
+          await fetch(server.url + "/secret-path?q=secret-query", {
+            method: "POST",
+            headers: { "X-Test": "secret-header" },
+            body: "secret-body",
+          });
+          throw Error("original problem");
+        },
+        info,
+      ),
+    ).rejects.toThrow("original problem");
+    const output = info.attachments
+      .find((a) => a.name === "stubd requests")
+      ?.body?.toString();
+    expect(output).toContain("POST → 404 unmatched");
+    expect(output).not.toContain("secret-");
+  },
+);

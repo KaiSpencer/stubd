@@ -28,8 +28,8 @@ surface but introduces failure modes that workspace imports can hide.
 Verify the packed artifact in an external consumer, including declaration
 resolution, both runtimes and the installed CLI. Exercise the standalone
 executable separately. Check each runner in isolation, then check that their
-types coexist. The [runner suites](../../.github/scripts/test-integrations.sh)
-include intentional failures to verify diagnostics and exit codes.
+types coexist. The [runner suites](../../tests/integrations)
+use native runner assertions to verify expected failures and diagnostics.
 
 Stage the verified tarball without rebuilding it. Staging leaves publication
 pending until a maintainer checks the artifact checksum and approves it.

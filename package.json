@@ -43,7 +43,7 @@
     "typecheck": "bun run check:effect && sh -ec 'for project in apps/*/tsconfig.json packages/*/tsconfig.json; do bun check -p \"$project\"; done'",
     "test": "bun run test:unit && bun test --concurrent --max-concurrency=4 ./tests/journeys && bash .github/scripts/test-release.sh && node --test .github/scripts/nightly-issues.test.cjs",
     "test:unit": "bun test ./tests/contracts ./tests/e2e",
-    "test:integrations": "bun run build:local && bash .github/scripts/test-integrations.sh",
+    "test:integrations": "bun run build:local && bun scripts/TestArtifacts.ts --integrations",
     "test:artifacts": "bash .github/scripts/package.sh && bun scripts/TestArtifacts.ts",
     "build:local": "bun scripts/Build.ts",
     "test:e2e": "bun scripts/E2E.ts",

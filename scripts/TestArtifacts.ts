@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync, copyFileSync } from "node:fs";
+import { mkdtempDisposableSync, existsSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, dirname } from "node:path";
+import sdk from "../packages/stubd/package.json";
 import workspace from "../package.json";
 import assert from "node:assert/strict";
 
@@ -43,13 +44,116 @@ const journeys = (bin: string, extra: Record<string, string> = {}) =>
     },
   );
 
-// Install outside the workspace. Missing exports or private dependencies must fail.
-const cwd = mkdtempSync(resolve(tmpdir(), "stubd-consumer-"));
-try {
+const [mode, channel = "pinned", selected] = process.argv.slice(2);
+assert(!mode || mode === "--integrations");
+assert(
+  ["pinned", "minimum", "latest"].includes(channel),
+  "Unknown version channel",
+);
+assert(
+  !selected || selected === "vitest" || selected === "playwright",
+  "Unknown runner",
+);
+
+const install = (dir: string, ...packages: string[]) =>
+  run(
+    [
+      "npm",
+      "install",
+      "--ignore-scripts",
+      "--no-fund",
+      "--no-audit",
+      ...(channel === "latest" ? [] : ["--prefer-offline"]),
+      resolve("dist/stubd.tgz"),
+      "@types/node@24",
+      ...packages,
+    ],
+    dir,
+  );
+const typecheck = (dir: string, ...files: string[]) =>
+  run(
+    [
+      resolve("node_modules/.bin/tsc"),
+      "--ignoreConfig",
+      "--noEmit",
+      "--strict",
+      "--types",
+      "node",
+      "--target",
+      "esnext",
+      "--module",
+      "nodenext",
+      ...files,
+    ],
+    dir,
+  );
+
+function peer(name: keyof typeof sdk.peerDependencies) {
+  const range = sdk.peerDependencies[name];
+  const version =
+    channel === "pinned"
+      ? workspace.devDependencies[name]
+      : channel === "minimum"
+        ? range.replace(/^\^/, "")
+        : range;
+  return name + "@" + version;
+}
+
+// Sibling projects keep optional peers isolated from each other and the SDK.
+using root = mkdtempDisposableSync(resolve(tmpdir(), "stubd-consumer-"));
+async function consumer(name: string) {
+  const dir = resolve(root.path, name);
   await Bun.write(
-    resolve(cwd, "package.json"),
+    resolve(dir, "package.json"),
     '{"private":true,"type":"module"}',
   );
+  return dir;
+}
+
+for (const [name, pkg, file, recipe] of [
+  ["vitest", "vitest", "vitest.test.mts", "orders.test.mjs"],
+  ["playwright", "@playwright/test", "playwright.spec.mts", "stock.spec.mjs"],
+] as const) {
+  if (selected && selected !== name) continue;
+  const dir = await consumer(name);
+  install(dir, peer(pkg));
+  const other = name === "vitest" ? "@playwright/test" : "vitest";
+  assert(
+    !existsSync(resolve(dir, "node_modules", other)),
+    "Unexpected peer " + other,
+  );
+  copyFileSync("tests/integrations/" + file, resolve(dir, file));
+  typecheck(dir, file);
+
+  const page = await Bun.file(
+    "apps/docs/src/pages/recipes/" + name + ".mdx",
+  ).text();
+  const snippet = /^```js\n([\s\S]*?)^```$/m.exec(page)?.[1];
+  assert(snippet, "Missing recipe for " + name);
+  await Bun.write(resolve(dir, recipe), snippet);
+
+  const bin = resolve(dir, "node_modules/.bin", name);
+  run([bin, "--version"], dir);
+  if (name === "vitest") run([bin, "run"], dir);
+  else {
+    run([bin, "install", "chromium", "--only-shell"], dir);
+    run([bin, "test", "--fully-parallel", "--workers=2"], dir);
+  }
+}
+
+if (!selected) {
+  // Check the public matcher types in a project that uses both runners.
+  const dir = resolve(root.path, "playwright");
+  install(dir, peer("vitest"));
+  copyFileSync(
+    "tests/integrations/vitest.test.mts",
+    resolve(dir, "vitest.test.mts"),
+  );
+  typecheck(dir, "vitest.test.mts", "playwright.spec.mts");
+}
+
+if (!mode) {
+  const cwd = await consumer("sdk");
   // Catch accidental external imports before installing the SDK dependencies.
   copyFileSync("dist/package/cli.js", resolve(cwd, "cli.mjs"));
   run(["node", "cli.mjs", "--version"], cwd);
@@ -73,37 +177,8 @@ try {
     }
   }
   copyFileSync("examples/consumer.mts", resolve(cwd, "consumer.mts"));
-  run(
-    [
-      "npm",
-      "install",
-      "--ignore-scripts",
-      "--prefer-offline",
-      "--no-fund",
-      "--no-audit",
-      resolve("dist/stubd.tgz"),
-      "@types/node@24",
-      "effect@" + workspace.workspaces.catalog.effect,
-    ],
-    cwd,
-  );
-  run(
-    [
-      resolve("node_modules/.bin/tsc"),
-      "--ignoreConfig",
-      "--noEmit",
-      "--strict",
-      "--types",
-      "node",
-      "--target",
-      "esnext",
-      "--module",
-      "nodenext",
-
-      ...examples,
-    ],
-    cwd,
-  );
+  install(cwd, "effect@" + workspace.workspaces.catalog.effect);
+  typecheck(cwd, ...examples);
   journeys("dist/stubd", { STUBD_CONSUMER: cwd, STUBD_VIA: "all" });
   run([bun, "consumer.mts"], cwd);
   const node = Bun.spawnSync(["node", "-p", "process.execPath"])
@@ -120,19 +195,14 @@ try {
     await Bun.write(file, snippet);
     run(["sh", file], cwd, { PATH: binDir + ":" + nodeEnv.PATH });
   }
-  for (const peer of ["vitest", "@playwright/test"]) {
+  for (const name of Object.keys(sdk.peerDependencies)) {
     assert(
-      !(await Bun.file(
-        resolve(cwd, "node_modules", peer, "package.json"),
-      ).exists()),
-      peer + " installed without opting in",
+      !existsSync(resolve(cwd, "node_modules", name)),
+      name + " installed without opting in",
     );
   }
-  run(["bash", ".github/scripts/test-integrations.sh"]);
   journeys(resolve(cwd, "node_modules/.bin/stubd"), {
     STUBD_TEST_PATH: nodeEnv.PATH,
     STUBD_VIA: "process",
   });
-} finally {
-  rmSync(cwd, { recursive: true, force: true });
 }

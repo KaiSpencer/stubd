@@ -57,7 +57,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: bun run build:local
       - name: Test installed package
-        run: bash .github/scripts/test-integrations.sh ${{ matrix.channel }} ${{ matrix.runner }}
+        run: bun scripts/TestArtifacts.ts --integrations ${{ matrix.channel }} ${{ matrix.runner }}
 
   report:
     needs: [audit, compatibility, runners]

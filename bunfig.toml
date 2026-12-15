@@ -1,6 +1,6 @@
 [test]
 root = "./tests"
-pathIgnorePatterns = ["**/repos/**", "**/dist/**"]
+pathIgnorePatterns = ["**/repos/**", "**/dist/**", "**/integrations/**"]
 
 [fmt]
 ignorePatterns = ["packages/stubd/CHANGELOG.md"]
