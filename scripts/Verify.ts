@@ -5,24 +5,37 @@ import workspace from "../package.json";
 import assert from "node:assert/strict";
 
 const bun = process.execPath;
+// Nested verification fixtures must not inherit the outer report directory.
+const reports = process.env["STUBD_JUNIT_DIR"];
+delete process.env["STUBD_JUNIT_DIR"];
 
 const run = (
   cmd: string[],
   cwd = process.cwd(),
   env: Record<string, string> = {},
+  suite?: string,
 ) => {
   console.log(
     "$",
     cmd.map((s) => (s === bun ? "bun" : s)).join(" "),
     env["STUBD_BIN"] ?? "",
   );
+  const report = reports && suite;
+  if (report) {
+    const directory = mkdtempSync(resolve(reports, suite + "-"));
+    cmd = [
+      ...cmd,
+      "--reporter=junit",
+      "--reporter-outfile=" + resolve(directory, "raw.xml"),
+    ];
+  }
   const p = Bun.spawnSync(cmd, {
     cwd,
     env: { ...process.env, ...env },
-    stdout: "inherit",
-    stderr: "inherit",
+    stdout: report ? "ignore" : "inherit",
+    stderr: report ? "ignore" : "inherit",
   });
-  assert.equal(p.exitCode, 0, cmd.join(" "));
+  if (p.exitCode !== 0) process.exit(p.exitCode || 1);
 };
 const stage =
   process.argv.find((arg) => arg.startsWith("--stage="))?.slice(8) ?? "all";
@@ -128,15 +141,21 @@ if (checks.has("docs")) {
 const journeyArgs = ["--concurrent", "--max-concurrency=4", "./tests/journeys"];
 if (checks.has("tests") || checks.has("unit")) {
   // CLI ignores replace bunfig.toml's list. Keep new suites serial by default.
-  run([
-    bun,
-    "test",
-    "--path-ignore-patterns=**/repos/**",
-    "--path-ignore-patterns=**/dist/**",
-    "--path-ignore-patterns=tests/journeys/**",
-    "./tests",
-  ]);
-  if (checks.has("tests")) run([bun, "test", ...journeyArgs]);
+  run(
+    [
+      bun,
+      "test",
+      "--path-ignore-patterns=**/repos/**",
+      "--path-ignore-patterns=**/dist/**",
+      "--path-ignore-patterns=tests/journeys/**",
+      "./tests",
+    ],
+    process.cwd(),
+    {},
+    "source",
+  );
+  if (checks.has("tests"))
+    run([bun, "test", ...journeyArgs], process.cwd(), {}, "journeys");
 }
 if (checks.has("audit")) run([bun, "audit", "--audit-level=high"]);
 if (!checks.has("artifacts")) process.exit(0);
@@ -150,10 +169,13 @@ const journeys = (bin: string, extra: Record<string, string> = {}) =>
       STUBD_BIN: bin,
       ...extra,
     },
+    extra["STUBD_VIA"] === "process" ? "installed" : "binary",
   );
 
 // Install outside the workspace. Missing exports or private dependencies must fail.
 const cwd = mkdtempSync(resolve(tmpdir(), "stubd-consumer-"));
+const cleanup = () => rmSync(cwd, { recursive: true, force: true });
+process.once("exit", cleanup);
 try {
   await Bun.write(
     resolve(cwd, "package.json"),
@@ -263,5 +285,6 @@ try {
     STUBD_VIA: "process",
   });
 } finally {
-  rmSync(cwd, { recursive: true, force: true });
+  process.off("exit", cleanup);
+  cleanup();
 }

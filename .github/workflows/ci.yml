@@ -32,6 +32,7 @@ jobs:
         run: |
           bash .github/scripts/actionlint.sh
           bash .github/scripts/test.sh
+          python3 -B .github/scripts/test_report.py
 
   verify:
     needs: changes
@@ -51,7 +52,7 @@ jobs:
         with:
           install: ${{ matrix.stage != 'audit' }}
       - if: matrix.stage == 'audit'
-        run: bun audit --audit-level=high
+        run: python3 .github/scripts/report.py audit bun audit --audit-level=high
       - if: matrix.stage != 'audit'
         shell: bash
         env:
@@ -60,14 +61,15 @@ jobs:
         run: |
           args=("--stage=$STAGE")
           if [[ "$DOCS" == false ]]; then args+=(--skip-docs); fi
-          bun run verify "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/verify.log"
+          python3 .github/scripts/report.py "$STAGE" bun run verify "${args[@]}"
       - if: matrix.stage == 'artifacts'
-        run: bash .github/scripts/package.sh
-      - if: failure() && matrix.stage != 'audit'
+        run: python3 .github/scripts/report.py package bash .github/scripts/package.sh
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.stage }}-log
-          path: ${{ runner.temp }}/verify.log
+          name: ${{ matrix.stage }}-reports
+          path: ${{ runner.temp }}/stubd-reports/
+          if-no-files-found: ignore
           retention-days: 5
 
   gate:
