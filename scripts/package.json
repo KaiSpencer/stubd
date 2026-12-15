@@ -1,0 +1,10 @@
+{
+  "name": "@stubd/scripts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "effect": "catalog:",
+    "stubd": "workspace:*"
+  }
+}

@@ -1,5 +1,7 @@
 name: Verify
 on:
+  push:
+    branches: [main]
   pull_request:
   merge_group:
   workflow_dispatch:
@@ -13,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: CI
+    name: ${{ github.event_name == 'push' && 'Warm Turbo cache' || 'CI' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -21,4 +23,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: bun run verify
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5.0.5
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-revision', 'bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-revision', 'bun.lock') }}-
+      # PR caches are scoped to the PR. Seed the default branch for future PRs.
+      - if: github.event_name == 'push'
+        run: bun run turbo run check:types test:journeys check:docs
+      - if: github.event_name != 'push'
+        run: bun run verify

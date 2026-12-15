@@ -7,7 +7,11 @@
   "workspaces": {
     "packages": [
       "apps/*",
-      "packages/*"
+      "packages/*",
+      "benchmarks",
+      "examples",
+      "scripts",
+      "tests"
     ],
     "catalog": {
       "effect": "4.2.1",
@@ -21,11 +25,9 @@
     "@effect/tsgo": "0.74.1",
     "@types/bun": "1.4.5",
     "@types/node": "24",
-    "ajv": "8.20.0",
     "effect": "catalog:",
-    "fast-check": "4",
     "publint": "0.3.25",
-    "stubd": "workspace:*",
+    "turbo": "2.11.14",
     "typescript": "7.0.2"
   },
   "scripts": {
@@ -35,19 +37,22 @@
     "update:effect": "bun scripts/UpdateEffect.ts",
     "dev": "bun apps/cli/src/main.ts",
     "version:release": "changeset version && bun install --lockfile-only",
-    "verify": "bun run format:check && bun run lint:check && bun run typecheck && bun run test && bun run build:local && bun run test:artifacts && bun run docs:build",
-    "format:check": "bun fmt --check packages apps tests scripts benchmarks examples package.json tsconfig.json tsconfig.base.json .vscode/settings.json",
+    "verify": "turbo run format:check lint:check check:effect check:types test:unit test:journeys test:release test:artifacts check:docs",
+    "format:check": "bun fmt --check packages apps tests scripts benchmarks examples package.json tsconfig.json tsconfig.base.json .vscode/settings.json turbo.json",
     "lint:check": "bun lint --type-aware --max-warnings=0 packages apps tests scripts benchmarks examples",
-    "typecheck": "bun run check:effect && sh -ec 'for project in apps/*/tsconfig.json packages/*/tsconfig.json; do bun check -p \"$project\"; done'",
-    "test": "bun run test:unit && bun test --concurrent --max-concurrency=4 ./tests/journeys && bash .github/scripts/test-release.sh",
+    "typecheck": "turbo run check:effect check:types",
+    "test": "turbo run test:unit test:journeys test:release",
     "test:unit": "bun test ./tests/contracts ./tests/e2e",
+    "test:journeys": "bun test --concurrent --max-concurrency=4 ./tests/journeys",
+    "test:release": "bash .github/scripts/test-release.sh",
     "test:artifacts": "bash .github/scripts/package.sh && bun scripts/TestArtifacts.ts",
     "build:local": "bun scripts/Build.ts",
     "test:e2e": "bun scripts/E2E.ts",
     "schema:fixture": "bun scripts/FixtureSchema.ts",
     "bench": "bun benchmarks/Smoke.ts",
     "docs": "bun run --cwd apps/docs dev",
-    "docs:build": "bun run --cwd apps/docs build && bun scripts/CheckDocs.ts"
+    "docs:build": "turbo run check:docs",
+    "check:docs": "bun scripts/CheckDocs.ts"
   },
   "overrides": {
     "toml": "5.0.1"

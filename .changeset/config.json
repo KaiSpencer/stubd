@@ -11,6 +11,10 @@
     "@stubd/platform-bun",
     "@stubd/platform-node",
     "@stubd/platform-posix",
-    "@stubd/platform-web"
+    "@stubd/platform-web",
+    "@stubd/benchmarks",
+    "@stubd/examples",
+    "@stubd/scripts",
+    "@stubd/tests"
   ]
 }

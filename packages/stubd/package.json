@@ -22,5 +22,8 @@
     ".": "./src/index.ts",
     "./fixture": "./src/fixture.ts",
     "./effect": "./src/effect.ts"
+  },
+  "scripts": {
+    "check:types": "bun check -p tsconfig.json"
   }
 }

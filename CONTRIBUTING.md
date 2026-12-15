@@ -22,6 +22,29 @@ also needs Git, Bash, jq, tar, npm and Node with TypeScript stripping and async 
 - `bun run bench` prints smoke benchmark JSON. Use `bun run bench --full`
   for the nightly workload. See [benchmark methodology](benchmarks/README.md).
 
+## Verification and caching
+
+Use the pinned Turbo CLI through Bun. Linked Git worktrees share Turbo's local
+cache automatically. No account or token is required.
+
+- `bun run verify --dry=json` shows task inputs, dependencies and cache status.
+- `bun run verify --summarize` writes a run summary under `.turbo/runs`.
+- `bun run verify --force` executes every task and refreshes the cache.
+- `bun run turbo run check:types --filter=@stubd/runtime` checks one workspace.
+
+Give each new TypeScript workspace a `check:types` script and declare its
+workspace dependencies. The `transit` task in `turbo.json` has no script.
+It propagates dependency changes while allowing checks to run in parallel.
+Keep internal dependencies in the workspaces that import them. Adding one
+to the root invalidates every task on edits to that dependency.
+
+Source journeys follow the CLI and test workspaces, including the SDK and
+shared test helpers. The docs build restores its output before the sitemap
+and Markdown checks run. Formatting, lint, the root Effect check, unit tests
+and release fixtures run every time. The package build embeds Git HEAD and
+the consumer installs external dependencies, so both always run fresh.
+Release jobs invoke these two scripts directly.
+
 ## Lint and editor checks
 
 Use `bun run format:check`, `bun run lint:check` and `bun run typecheck` to run
@@ -49,6 +72,11 @@ Pull requests, merge groups and manual runs use the same required `CI` job.
 It installs the pinned toolchain and dependencies, then runs `bun run verify`.
 Run that command locally to reproduce the job. Once it passes, add the PR
 to the merge queue. GitHub checks the combined code again.
+
+GitHub Actions restores Turbo's cache for the runner platform, Bun revision
+and lockfile. Main pushes warm the cache for future PRs by running workspace
+type checks, source journeys and the checked docs build. Compatibility jobs
+use fresh runners without this task cache.
 
 Main pushes check for pending changesets and package version bumps. Release
 candidates run `bun run build:local` and `bun run test:artifacts` before staging
