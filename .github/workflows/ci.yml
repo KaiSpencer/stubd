@@ -12,35 +12,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    name: Select checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      stages: ${{ steps.plan.outputs.stages }}
-      docs: ${{ steps.plan.outputs.docs }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - id: plan
-        env:
-          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-        run: bash .github/scripts/plan.sh >> "$GITHUB_OUTPUT"
-      - if: steps.plan.outputs.workflows == 'true'
-        run: |
-          bash .github/scripts/actionlint.sh
-          bash .github/scripts/test.sh
-
   verify:
-    needs: changes
-    if: needs.changes.outputs.stages != '[]'
-    name: Verify ${{ matrix.stage }}
-    strategy:
-      fail-fast: false
-      matrix:
-        stage: ${{ fromJSON(needs.changes.outputs.stages) }}
+    name: CI
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -48,39 +21,4 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          install: ${{ matrix.stage != 'audit' }}
-      - if: matrix.stage == 'audit'
-        run: bun audit --audit-level=high
-      - if: matrix.stage != 'audit'
-        shell: bash
-        env:
-          STAGE: ${{ matrix.stage }}
-          DOCS: ${{ needs.changes.outputs.docs }}
-        run: |
-          args=("--stage=$STAGE")
-          if [[ "$DOCS" == false ]]; then args+=(--skip-docs); fi
-          bun run verify "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/verify.log"
-      - if: matrix.stage == 'artifacts'
-        run: bash .github/scripts/package.sh
-      - if: failure() && matrix.stage != 'audit'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ matrix.stage }}-log
-          path: ${{ runner.temp }}/verify.log
-          retention-days: 5
-
-  gate:
-    name: CI
-    if: always()
-    needs: [changes, verify]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    steps:
-      - env:
-          CHANGES: ${{ needs.changes.result }}
-          STAGES: ${{ needs.changes.outputs.stages }}
-          VERIFY: ${{ needs.verify.result }}
-        run: |
-          [[ "$CHANGES" == success && -n "$STAGES" ]]
-          [[ "$VERIFY" == success || ( "$STAGES" == '[]' && "$VERIFY" == skipped ) ]]
+      - run: bun run verify

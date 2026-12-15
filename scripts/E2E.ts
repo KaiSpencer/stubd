@@ -57,6 +57,7 @@ async function artifact(kind: "binary" | "sdk") {
     "packages/stubd/src/index.ts",
     "packages/core/src/Model.ts",
     "apps/cli/package.json",
+    "packages/stubd/package.json",
   ]) {
     if (!inputs.includes(entry))
       throw new Error("Missing build input " + entry);
@@ -74,7 +75,7 @@ async function artifact(kind: "binary" | "sdk") {
   ]) {
     if (
       kind === "binary" &&
-      (file.startsWith("packages/stubd/") ||
+      (file.startsWith("packages/stubd/src/") ||
         file.startsWith("packages/platform-node/"))
     )
       continue;
@@ -158,8 +159,10 @@ try {
     .sort()
     .map((file) => "./" + file);
   if (!files.length) throw new Error("No contracts found");
-  if (selected.includes("cli") || selected.includes("mcp"))
+  if (selected.includes("cli") || selected.includes("mcp")) {
     env["STUBD_BIN"] = resolve(await artifact("binary"), "stubd");
+    files.push("./tests/journeys/version.test.ts");
+  }
   if (selected.includes("js") || selected.includes("effect"))
     env["STUBD_CONSUMER"] = await artifact("sdk");
   if (selected.includes("cli"))

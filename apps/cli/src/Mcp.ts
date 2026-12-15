@@ -3,7 +3,7 @@ import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
 import { Diagnostic, diagnostic } from "@stubd/core";
 import * as Operations from "./Operations";
 import { DaemonClient } from "./DaemonClient";
-import { version } from "../package.json";
+import { version } from "../../../packages/stubd/package.json";
 
 // Give the toolkit the external JSON Schema. Decode inside each handler so
 // invalid arguments get the same redacted diagnostic as the CLI.

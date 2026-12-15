@@ -1,0 +1,44 @@
+name: Verify public stubd
+on:
+  workflow_dispatch:
+    inputs:
+      release_run:
+        description: Successful Release stubd run ID from main
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Retrieve the verified release and its consumer example
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.release_run }}
+        run: |
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+            jq -er 'select(.path == ".github/workflows/release.yml" and .head_branch == "main" and .conclusion == "success") | .head_sha')
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n stubd
+          gh api "repos/$GITHUB_REPOSITORY/contents/examples/consumer.mts?ref=$sha" \
+            -H 'Accept: application/vnd.github.raw+json' > consumer.mts
+      - name: Compare npm bytes and exercise the public CLI and SDKs
+        run: |
+          version=$(tar -xOf stubd.tgz package/package.json | jq -er 'select(.name == "stubd") | .version')
+          published=$(npm pack "stubd@$version" --ignore-scripts --silent)
+          cmp stubd.tgz "$published"
+          echo '{"private":true,"type":"module"}' > package.json
+          npm install --ignore-scripts --no-audit --no-fund "./$published"
+          node_modules/.bin/stubd --version
+          node_modules/.bin/stubd describe > /dev/null
+          node consumer.mts

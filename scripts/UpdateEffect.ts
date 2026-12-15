@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const packages = {
@@ -54,89 +53,29 @@ export function checkEffect(root: string) {
   return version;
 }
 
-function prepare(target: string) {
-  assert(
-    /^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/.test(target),
-    "Expected a stable x.y.z version",
-  );
-  const git = (cwd: string, ...args: string[]) =>
-    execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-  assert.equal(
-    git(".", "status", "--porcelain"),
-    "",
-    "Start with a clean checkout",
-  );
-  const revision = read(".", ".bun-revision").trim();
-  assert(
-    /^[a-f0-9]{9}$/.test(revision) && Bun.revision.startsWith(revision),
-    "Use the pinned Bun revision. Run bun run doctor for setup instructions.",
-  );
-  const current = checkEffect(".");
-  assert(
-    Bun.semver.order(target, current) > 0,
-    "Expected a newer Effect version",
-  );
-  const branch = `update/effect-${target}`;
-  assert.equal(
-    git(".", "branch", "--list", branch),
-    "",
-    "Update branch already exists",
-  );
-  const temp = mkdtempSync(join(tmpdir(), "stubd-effect-"));
-  const root = join(temp, "checkout");
-  try {
-    git(".", "worktree", "add", "--detach", root, "HEAD");
-    try {
-      git(
-        root,
-        "subtree",
-        "pull",
-        "--prefix=repos/effect",
-        "https://github.com/Effect-TS/effect.git",
-        `refs/tags/effect@${target}`,
-        "--squash",
-      );
-      assert.equal(
-        git(root, "rev-parse", "HEAD:repos/effect"),
-        git(root, "rev-parse", "FETCH_HEAD^{tree}"),
-        "Subtree differs from upstream",
-      );
-      const workspace = manifest(root);
-      for (const name of Object.keys(packages))
-        workspace.workspaces.catalog[name] = target;
-      writeFileSync(
-        join(root, "package.json"),
-        JSON.stringify(workspace, null, 2) + "\n",
-      );
-      for (const file of guides) {
-        writeFileSync(
-          join(root, file),
-          read(root, file).replaceAll(pin, "effect@" + target),
-        );
-      }
-      execFileSync("bun", ["install", "--lockfile-only", "--ignore-scripts"], {
-        cwd: root,
-        stdio: "inherit",
-      });
-      assert.equal(checkEffect(root), target);
-      git(root, "add", "--", "package.json", "bun.lock", ...guides);
-      git(root, "commit", "-m", `Align Effect workspace with effect@${target}`);
-      git(root, "branch", branch);
-      console.log(
-        `Prepared ${branch}. Switch to it, install with --frozen-lockfile and run bun run verify.`,
-      );
-    } finally {
-      git(".", "worktree", "remove", "--force", root);
-    }
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
-  }
-}
-
+// Run after pulling the tagged subtree. Git history belongs to the caller.
 if (import.meta.main) {
+  const target = process.argv[2];
   assert(
-    process.argv.length === 3 && process.argv[2],
+    target && /^\d+\.\d+\.\d+$/.test(target),
     "Usage: bun run update:effect VERSION",
   );
-  prepare(process.argv[2]);
+  const workspace = manifest(".");
+  for (const [name, path] of Object.entries(packages)) {
+    const pkg = JSON.parse(
+      read(".", `repos/effect/packages/${path}/package.json`),
+    ) as { version: string; name: string };
+    assert(
+      pkg.name === name && pkg.version === target,
+      `Pull the effect@${target} subtree first`,
+    );
+    workspace.workspaces.catalog[name] = target;
+  }
+  writeFileSync("package.json", JSON.stringify(workspace, null, 2) + "\n");
+  for (const file of guides)
+    writeFileSync(file, read(".", file).replaceAll(pin, "effect@" + target));
+  execFileSync("bun", ["install", "--lockfile-only", "--ignore-scripts"], {
+    stdio: "inherit",
+  });
+  checkEffect(".");
 }

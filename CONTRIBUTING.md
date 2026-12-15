@@ -4,20 +4,18 @@ Use the exact Bun canary in [`.bun-version`](.bun-version) for the native checke
 linter and experimental AOT build. The dated npm package version can differ
 from the runtime banner. Check the suffix of `bun --revision` against
 [`.bun-revision`](.bun-revision). Full verification
-also needs npm and Node with TypeScript stripping and async disposal (tested on Node 26).
+also needs Git, Bash, jq, tar, npm and Node with TypeScript stripping and async disposal (tested on Node 26).
 
 - `bun install --frozen-lockfile` installs the workspace.
 - `bun run doctor` checks the pins, Node features, npm, installed dependencies
   and temporary directory. It works before installation and exits nonzero
   if anything needs fixing. It does not install or update packages.
-- `bun test` exercises the source. Use `bun test ./tests/contracts` for a fast inner loop.
+- `bun run test` runs the source suite and release fixtures. Use `bun run test:unit` for a fast inner loop.
 - `bun run verify` checks formatting, lint, root and workspace types, runs tests,
   builds local artifacts and repeats process journeys against each artifact.
   It installs the tarball in a temporary consumer outside the checkout. npm
   may fetch dependencies. TypeScript checks the consumer declarations with
   library checking enabled. Node and Bun both execute the example.
-- `bun run verify:changed --dry-run` prints the selection for uncommitted changes.
-  Documentation and contract-test-only changes skip the artifact matrix.
 - `bun run build:local` creates one AOT executable at `dist/stubd` and the publishable
   `dist/stubd.tgz`. Bun also generates experimental AOT source next to declarations
   in dist/decl. Only the declarations go into the package alongside built JS.
@@ -26,8 +24,8 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
 
 ## Lint and editor checks
 
-Run `bun run verify --stage=quality` for formatting, type-aware Bun lint,
-Effect diagnostics and per-package type checks. `bun run check:effect` runs
+Use `bun run format:check`, `bun run lint:check` and `bun run typecheck` to run
+the corresponding parts of verification separately. `bun run check:effect` runs
 the Effect compiler alone. Keep `@effect/tsgo` compatible with the pinned
 TypeScript version. The root project checks the example against the workspace
 SDK. Artifact verification checks it again against the installed tarball.
@@ -47,35 +45,19 @@ use them. Other Effect warnings remain visible. Effect errors fail verification.
 
 ## Continuous integration
 
-Once the required `CI` check passes, add the PR to the merge queue. GitHub
-tests it against the latest main and any PRs ahead of it. Resolve conflicts
-on the PR branch.
+Pull requests, merge groups and manual runs use the same required `CI` job.
+It installs the pinned toolchain and dependencies, then runs `bun run verify`.
+Run that command locally to reproduce the job. Once it passes, add the PR
+to the merge queue. GitHub checks the combined code again.
 
-| Event | Work |
-| --- | --- |
-| PR | Format, lint, type check, source tests and packaged journeys for code changes |
-| Merge group | Type check, source tests and packaged journeys for the combined code |
-| Main push | Check for pending changesets and a package version bump |
-| Nightly maintenance | Dependency audit, full benchmark comparison, full verification on Node 24 and the latest Bun canary separately |
-| Manual Verify | All PR checks, including workflow validation and dependency audit |
+Main pushes check for pending changesets and package version bumps. Release
+candidates run `bun run build:local` and `bun run test:artifacts` before staging
+the tested tarball. Nightly maintenance runs the dependency audit and verifies
+Node 24 and the latest Bun canary separately. The Benchmarks workflow runs
+the full comparison nightly.
 
-The selector in `.github/scripts/plan.sh` compares the PR merge against its
-first parent or the entire queue group against its base SHA. Unknown inputs,
-empty diffs and missing history run all checks for the event. The required
-gate accepts a skipped matrix only for an explicitly empty plan.
-
-Documentation pages build the site and test snippets against the package.
-README and license changes test the package. Contributor notes and changeset
-entries alone need only the gate. Dependency and toolchain changes also run
-the audit. Workflow changes run actionlint, ShellCheck and the selector and
-release fixtures. Run these locally with `actionlint`,
-`shellcheck .github/scripts/*.sh` and `bash .github/scripts/test.sh`.
-
-Use `bun run verify --stage=quality` for PR quality checks or `--stage=types`
-for the queue. Add `--skip-docs` when the site is unaffected. Use
-`--stage=docs`, `--stage=tests` or `--stage=artifacts` for individual jobs.
-The artifact job builds a fresh executable and npm tarball. Run
-`bun audit --audit-level=high` for the audit. When changing `.bun-version`,
+For workflow changes, run `actionlint` and `shellcheck .github/scripts/*.sh`.
+Run `bun audit --audit-level=high` for the audit. When changing `.bun-version`,
 update `packageManager` in `package.json` to match and record the new binary’s
 revision suffix in `.bun-revision`. Run `bun run doctor` to check both pins.
 
@@ -87,11 +69,14 @@ Renovate groups the compiler plugin separately. Keep Bun updates manual.
 
 ## Running contracts
 
-Bun discovers and runs every test. Use these commands from the repository root.
+Keep fast tests in `tests/contracts` or `tests/e2e` and process tests in
+`tests/journeys`. Run these commands from the repository root.
 
 | Command | What it exercises |
 | --- | --- |
-| `bun test` | All tests against source |
+| `bun run test:unit` | Source contracts and harness tests |
+| `bun run test` | Unit suite, up to four concurrent process journeys and release fixtures |
+| `bun run test:artifacts` | Check the executable and tarball from `bun run build:local` |
 | `bun test ./tests/contracts` | Core, engine, lifecycle and transport checks |
 | `bun test ./tests/journeys/routes.contract.test.ts -t "empty body"` | One contract against source |
 | `bun run test:e2e --report parity` | Built AOT CLI and MCP, installed JavaScript and Effect APIs |
@@ -250,8 +235,8 @@ Neither triggers a replay. Inspect structured diagnostics without echoing respon
 
 Run `bun run docs` from the checkout for the Vocs dev server. Edit pages under
 `apps/docs/src/pages` and update the sidebar in `apps/docs/vocs.config.ts`.
-The quality stage runs `bun run docs:build` with dead-link checking. The artifact
-stage type-checks and runs each plain `ts` fence as a standalone Node module
+`bun run docs:build` checks links, the sitemap and the Markdown index.
+`bun run test:artifacts` type-checks and runs each plain `ts` fence as a standalone Node module
 against the installed tarball. Label non-executable signatures with `ts [Signature]`.
 
 The Vercel project uses `apps/docs` as its root, installs from the workspace

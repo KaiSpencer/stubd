@@ -5,9 +5,9 @@ Both print JSON to stdout.
 
 ## Reading benchmarks
 
-The advisory Benchmarks workflow runs smoke on relevant PRs and full on
-schedule or manual dispatch. PRs compare the two parents of the test merge.
-Other runs compare the selected commit with its first parent. One runner
+Relevant PRs run `bun run bench` once on the checked-out code. See the
+Benchmarks job log for the smoke results. Scheduled and manual runs compare
+the selected commit with its first parent using the full suite. One runner
 executes base then head with the head harness, the same Bun revision and
 each tree's frozen dependencies. Download the artifact for both JSON files
 and the Markdown summary. To regenerate the table, run
