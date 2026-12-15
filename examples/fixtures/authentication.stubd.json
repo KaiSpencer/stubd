@@ -1,0 +1,21 @@
+{
+  "$schema": "https://stubd.vercel.app/schemas/v1.json",
+  "version": 1,
+  "routes": [
+    {
+      "name": "authentication",
+      "method": "GET",
+      "path": "/me",
+      "response": {
+        "json": {
+          "role": "reader"
+        }
+      },
+      "match": {
+        "headers": {
+          "Authorization": "Bearer synthetic-test-token"
+        }
+      }
+    }
+  ]
+}

@@ -2,6 +2,14 @@ import { Effect, Exit, Scope } from "effect";
 import {
   ServerClosed,
   type Rule,
+  type ApplyOptions,
+  type Applied,
+  type Removed,
+  type Reset,
+  type ResetInput,
+  type RemoveInput,
+  type FixtureData,
+  type ServerOptions,
   type RequestFilter,
   type CaptureOptions,
   type RecordedRequest,
@@ -22,7 +30,7 @@ export type {
   RecordedRequest,
   History,
 } from "#model";
-export { Http, Rule, Response } from "#model";
+export { Fixture, Http, Rule, Response } from "#model";
 import { routes, type Routes } from "./Routes.js";
 export interface StubServer
   extends AsyncDisposable, Routes<Promise<Registration>> {
@@ -40,6 +48,13 @@ export interface StubServer
     enabled: boolean,
     options?: CaptureOptions,
   ) => Promise<Capturing>;
+  readonly apply: (
+    fixture: unknown,
+    options?: ApplyOptions,
+  ) => Promise<Applied>;
+  readonly reset: (selector?: ResetInput) => Promise<Reset>;
+  readonly remove: (selector: RemoveInput) => Promise<Removed>;
+  readonly export: () => Promise<FixtureData>;
   readonly clear: () => Promise<Cleared>;
   readonly rules: () => Promise<Rules>;
   readonly url: ListenerUrl;
@@ -47,7 +62,7 @@ export interface StubServer
   readonly use: (rule: Rule.Rule) => Promise<Registration>;
   readonly close: () => Promise<void>;
 }
-export function stub(port = 0): Promise<StubServer> {
+export function stub(port: ServerOptions = 0): Promise<StubServer> {
   return Effect.runPromise(
     Effect.gen(function* () {
       const scope = yield* Scope.make();
@@ -74,6 +89,11 @@ export function stub(port = 0): Promise<StubServer> {
           run(server.waitFor(filter)),
         capture: (enabled: boolean, options?: CaptureOptions) =>
           run(server.capture(enabled, options)),
+        apply: (fixture: unknown, options?: ApplyOptions) =>
+          run(server.apply(fixture, options)),
+        reset: (selector?: ResetInput) => run(server.reset(selector)),
+        remove: (selector: RemoveInput) => run(server.remove(selector)),
+        export: () => run(server.export),
         clear: () => run(server.clear),
         rules: () => run(server.rules),
         port: server.port,

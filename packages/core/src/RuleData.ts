@@ -1,4 +1,5 @@
 import { Schema as S } from "effect";
+import { compileTemplate } from "./Template.js";
 import { Matcher } from "./Matcher.js";
 import { Behavior, bodyIssue } from "./Behavior.js";
 export * from "./Matcher.js";
@@ -6,7 +7,22 @@ export * from "./Behavior.js";
 export * from "./Decision.js";
 
 // Transport-independent data consumed by the interpreter.
-export const RuleData = S.Struct({ match: Matcher, behavior: Behavior }).check(
+export const RuleData = S.Struct({
+  match: Matcher,
+  behavior: Behavior,
+  template: S.optionalKey(S.Boolean),
+}).check(
+  S.makeFilter((r) => {
+    if (!r.template) return true;
+    for (const response of [
+      r.behavior.response,
+      ...(r.behavior._tag === "Sequence" ? r.behavior.next : []),
+    ]) {
+      const issue = compileTemplate(r.match.path, response)?.issue;
+      if (issue) return { path: ["template"], issue };
+    }
+    return true;
+  }),
   S.makeFilter(
     ({ match, behavior }) =>
       match.method !== "HEAD" ||
@@ -17,5 +33,6 @@ export const RuleData = S.Struct({ match: Matcher, behavior: Behavior }).check(
   ),
 );
 export type RuleData = typeof RuleData.Type;
+export type NamedRule = RuleData & { readonly name?: string };
 export const Change = S.Literals(["created", "updated", "unchanged"]);
 export type Change = typeof Change.Type;

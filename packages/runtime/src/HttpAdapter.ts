@@ -163,6 +163,7 @@ export const httpAdapter = Effect.fnUntraced(function* (
     const row = {
       method,
       path: target.split("?", 1)[0] ?? "",
+      ...(trace.revision === undefined ? {} : { revision: trace.revision }),
       matched: !!trace.ruleId,
       status: response.status,
       ...headersOf(request, recording.headers),

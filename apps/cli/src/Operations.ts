@@ -1,6 +1,10 @@
+import { makeServer } from "@stubd/runtime";
+import { platform } from "#platform";
 import { Effect, Schema } from "effect";
 import {
   type Failure,
+  FixtureSchema,
+  decodeFixture,
   decodeGet,
   decodeStop,
   decodeStub,
@@ -42,12 +46,13 @@ const inspection = <A extends Schema.Decoder<unknown>, B extends Schema.Top>(
   description: string,
   example: readonly string[],
   readOnly = true,
+  idempotent = true,
 ) => ({
   ...spec,
   description,
   example: [...example, "--format", "json"],
   readOnly,
-  idempotent: true,
+  idempotent,
   run: Effect.fn("Operations.inspect")(function* (raw: unknown) {
     const input = yield* Schema.decodeUnknownEffect(spec.payload)(
       raw,
@@ -57,7 +62,60 @@ const inspection = <A extends Schema.Decoder<unknown>, B extends Schema.Top>(
     return yield* dispatch(client.inspect, input);
   }),
 });
+const Validated = Schema.TaggedStruct("Validated", { count: Schema.Int });
+export const validate = Effect.fn("Operations.validate")(function* (
+  raw: unknown,
+) {
+  const fixture = yield* decodeFixture(raw);
+  return Validated.make({ count: fixture.routes.length });
+});
 export const definitions = {
+  validate: {
+    payload: FixtureSchema,
+    success: Validated,
+    readOnly: true,
+    idempotent: true,
+    description:
+      "Validate a v1 JSON fixture offline. Supply version and routes directly.",
+    example: ["validate", "api.stubd.json"],
+    run: validate,
+  },
+  start: inspection(
+    operations.start,
+    (c, i) => c.start(i),
+    "Create a new listener from a v1 fixture. Use port 0 for an isolated listener.",
+    ["start", "api.stubd.json"],
+    false,
+    false,
+  ),
+  apply: inspection(
+    operations.apply,
+    (c, i) => c.apply(i),
+    "Atomically replace all routes, or set mode to merge. Optional revision guards against stale updates.",
+    ["apply", ":<port>", "api.stubd.json"],
+    false,
+  ),
+  export: inspection(
+    operations.export,
+    (c, i) => c.export(i),
+    "Export definitions including configured header values. No request history or progress.",
+    ["export", ":<port>"],
+  ),
+  reset: inspection(
+    operations.reset,
+    (c, i) => c.reset(i),
+    "Restart sequences by name, ruleId or all. Set clear to clear history.",
+    ["reset", ":<port>"],
+    false,
+  ),
+  remove: inspection(
+    operations.remove,
+    (c, i) => c.remove(i),
+    "Remove one rule by name or ruleId.",
+    ["remove", ":<port>", "r1"],
+    false,
+    false,
+  ),
   get: {
     readOnly: false,
     ...operations.get,
@@ -73,7 +131,7 @@ export const definitions = {
     run: stub,
     idempotent: false,
     description:
-      "Set a method and path with optional :name segments. Use match for query, headers, json or jsonExact and priority. Supply text or json, or status alone for no body. HEAD, 204, 205 and 304 require no body. Use next for subsequent responses (last repeats), delayMs for latency, and ttlMs to expire a new port 0 listener.",
+      "Set a method and path with optional :name segments. Use match for query, headers, json or jsonExact and priority. Supply text or json, or status alone for no body. HEAD, 204, 205 and 304 require no body. Set template to true for dynamic text or JSON values. Use next for subsequent responses (last repeats), delayMs for latency, and ttlMs to expire a new port 0 listener.",
     example: [
       "post",
       ":0/items",
@@ -141,3 +199,10 @@ export const definitions = {
 export const examples = Object.fromEntries(
   Object.values(definitions).map(({ example }) => [example[0], example]),
 );
+
+export const temporary = Effect.fn("Operations.temporary")(function* (
+  raw: unknown,
+) {
+  const fixture = yield* decodeFixture(raw);
+  return yield* makeServer(0, fixture).pipe(Effect.provide(platform));
+});

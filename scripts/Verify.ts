@@ -70,6 +70,10 @@ if (
   if (!dry) {
     const site = "https://stubd.vercel.app";
     const output = "apps/docs/dist/public/";
+    assert.deepEqual(
+      await Bun.file(output + "schemas/v1.json").json(),
+      await Bun.file("apps/docs/public/schemas/v1.json").json(),
+    );
     const sitemap = await Bun.file(output + "sitemap.xml").text();
     const index = await Bun.file(output + "llms.txt").text();
     assert(

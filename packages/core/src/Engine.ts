@@ -1,5 +1,8 @@
+import { compileTemplate } from "./Template.js";
 import { Effect, Equal, HashMap, Option, Ref, Schema as S } from "effect";
 import {
+  HttpResponse,
+  type NamedRule,
   type Change,
   type RuleData,
   Decision,
@@ -32,7 +35,11 @@ export class BodyUnavailable extends S.TaggedError<BodyUnavailable>()(
     reason: S.Literals(["unsupported", "too-large", "timeout", "unavailable"]),
   },
 ) {}
-export type Trace = { ruleId?: string; explanations: string[] };
+export type Trace = {
+  revision?: number;
+  ruleId?: string;
+  explanations: string[];
+};
 export type Resolve = (
   request: RequestView,
   read?: Effect.Effect<Evidence, BodyUnavailable>,
@@ -70,7 +77,7 @@ function bodySummary(o: Conditions) {
   const keys = Object.keys(value);
   return keys.length ? keys.map((key) => kind + "." + label(key)) : [kind];
 }
-const compile = (rule: RuleData, sequence: number) => {
+const compile = (rule: NamedRule, sequence: number) => {
   const { method, path } = rule.match;
   const { priority = 0, ...conditions } = normalize(rule.match.options ?? {});
   const parts = path.split("/");
@@ -85,7 +92,14 @@ const compile = (rule: RuleData, sequence: number) => {
     ...bodySummary(conditions),
   ];
   return {
+    rule,
     method,
+    programs: rule.template
+      ? [
+          rule.behavior.response,
+          ...(rule.behavior._tag === "Sequence" ? rule.behavior.next : []),
+        ].map((r) => compileTemplate(path, r))
+      : undefined,
     path,
     identity,
     bucket,
@@ -96,18 +110,18 @@ const compile = (rule: RuleData, sequence: number) => {
     score: weight(conditions),
     sequence,
     ruleId: "r" + sequence,
-    // Each compiled matcher owns its own progress. Replacements get a fresh cursor.
+    // Unchanged matchers may share this cursor across a reload.
     responses: Object.freeze(
       rule.behavior._tag === "Sequence"
         ? ([rule.behavior.response, ...rule.behavior.next] as const)
         : ([rule.behavior.response] as const),
     ),
-    cursor: 0,
+    progress: { cursor: 0 },
   };
 };
 type Entry = ReturnType<typeof compile>;
 const currentResponse = (entry: Entry) =>
-  entry.responses[entry.cursor] ?? entry.responses[0];
+  entry.responses[entry.progress.cursor] ?? entry.responses[0];
 type Rules = HashMap.HashMap<string, readonly Entry[]>;
 const order = (a: Entry, b: Entry) =>
   b.priority - a.priority ||
@@ -142,7 +156,9 @@ const candidates = (rules: Rules, method: string, path: string) => {
 };
 export const make = Effect.gen(function* () {
   const state = yield* Ref.make(Option.some<Rules>(HashMap.empty()));
-  let sequence = 0;
+  let sequence = 0,
+    revision = 0;
+  let title: string | undefined;
   yield* Effect.addFinalizer(() => Ref.set(state, Option.none()));
   const resolve: Resolve = Effect.fnUntraced(function* (
     request: RequestView,
@@ -151,6 +167,7 @@ export const make = Effect.gen(function* () {
   ) {
     const rules = yield* Ref.get(state);
     if (Option.isNone(rules)) return yield* new EngineClosed();
+    if (trace) trace.revision = revision;
     const path = request.target.split("?", 1)[0] ?? "";
     const entries = candidates(rules.value, request.method, path);
     const headers = request.headers ?? {};
@@ -180,8 +197,37 @@ export const make = Effect.gen(function* () {
       if (!issue) {
         if (trace) trace.ruleId = entry.ruleId;
         // Reserve the winning step synchronously after any lazy body read.
+        const program = entry.programs?.[entry.progress.cursor];
         const response = currentResponse(entry);
-        if (entry.cursor + 1 < entry.responses.length) entry.cursor++;
+        if (entry.progress.cursor + 1 < entry.responses.length)
+          entry.progress.cursor++;
+        if (program) {
+          if (program.body && !body) {
+            if (!read)
+              return yield* new BodyUnavailable({ reason: "unsupported" });
+            body = yield* read;
+            if (Option.isNone(yield* Ref.get(state)))
+              return yield* new EngineClosed();
+          }
+          const result = yield* program.resolve(path, {
+            ...fields,
+            ...(body?.json !== undefined ? { json: body.json } : {}),
+            ...(program.query
+              ? { query: fields.query ?? parseQuery(request.target) }
+              : {}),
+          });
+          if (typeof result === "string") {
+            trace?.explanations.push(result);
+            return Decision.cases.Respond.make({
+              response: new HttpResponse({
+                status: 500,
+                headers: {},
+                body: { _tag: "Empty" },
+              }),
+            });
+          }
+          return Decision.cases.Respond.make({ response: result });
+        }
         return Object.freeze(Decision.cases.Respond.make({ response }));
       }
       if (trace && trace.explanations.length < 5)
@@ -205,9 +251,12 @@ export const make = Effect.gen(function* () {
       );
       const prev = bucket.find((r) => r.identity === next.identity);
       if (prev) {
+        if (prev.rule.name) next.rule = { ...rule, name: prev.rule.name };
         next.sequence = prev.sequence;
         next.ruleId = prev.ruleId;
         if (
+          prev.rule.template === next.rule.template &&
+          prev.rule.name === next.rule.name &&
           prev.priority === next.priority &&
           prev.path === next.path &&
           Equal.equals(prev.responses, next.responses)
@@ -217,6 +266,7 @@ export const make = Effect.gen(function* () {
             current,
           ] as const;
       } else sequence++;
+      revision++;
       const entries = [...bucket.filter((r) => r !== prev), next].sort(order);
       return [
         Option.some({
@@ -230,20 +280,163 @@ export const make = Effect.gen(function* () {
     return result.value;
   });
   const register = (rule: RuleData) => Effect.map(save(rule), (r) => r.action);
-  const rules = Effect.gen(function* () {
+  const ordered = (rules: Rules) =>
+    Array.from(HashMap.values(rules))
+      .flat()
+      .sort((a, b) => a.sequence - b.sequence);
+  const snapshot = Effect.gen(function* () {
     const current = yield* Ref.get(state);
     if (Option.isNone(current)) return yield* new EngineClosed();
-    return Array.from(HashMap.values(current.value))
-      .flat()
-      .sort((a, b) => a.sequence - b.sequence)
-      .map((entry) => ({
-        method: entry.method,
-        path: entry.path,
-        status: currentResponse(entry).status,
-        priority: entry.priority,
-        ruleId: entry.ruleId,
-        conditions: entry.summary,
-      }));
+    return { revision, title, entries: ordered(current.value) };
   });
-  return { register, save, resolve, rules };
+  const inspect = Effect.map(snapshot, ({ revision, entries }) => ({
+    revision,
+    rules: entries.map((entry) => ({
+      method: entry.method,
+      path: entry.path,
+      status: currentResponse(entry).status,
+      priority: entry.priority,
+      ruleId: entry.ruleId,
+      conditions: entry.summary,
+      ...(entry.rule.name ? { name: entry.rule.name } : {}),
+    })),
+  }));
+  const definitions = Effect.map(snapshot, ({ entries, title }) => ({
+    title,
+    rules: entries.map((e) => e.rule),
+  }));
+  const key = (e: Entry) => JSON.stringify([e.bucket, e.identity]);
+  const rebuild = (entries: Entry[]) => {
+    const buckets = new Map<string, Entry[]>();
+    for (const e of entries) {
+      const bucket = buckets.get(e.bucket) ?? [];
+      bucket.push(e);
+      buckets.set(e.bucket, bucket);
+    }
+    for (const bucket of buckets.values()) bucket.sort(order);
+    return HashMap.fromIterable(buckets);
+  };
+  // The callback and publication run within one Ref.modify. Detached entries
+  // retain their old cursor for requests that are still reading their body.
+  const change = <A extends readonly [unknown, Rules?]>(
+    f: (entries: Entry[]) => A,
+  ) =>
+    Effect.flatMap(
+      Ref.modify(state, (current) => {
+        if (Option.isNone(current))
+          return [Option.none<A[0]>(), current] as const;
+        const [result, next] = f(ordered(current.value));
+        return [
+          Option.some<A[0]>(result),
+          next ? Option.some(next) : current,
+        ] as const;
+      }),
+      (o) =>
+        Option.isSome(o)
+          ? Effect.succeed(o.value)
+          : Effect.fail(new EngineClosed()),
+    );
+  const apply = (
+    rules: readonly NamedRule[],
+    merge: boolean,
+    name?: string,
+    expected?: number,
+  ) =>
+    change((entries) => {
+      if (expected !== undefined && expected !== revision)
+        return ["REVISION_CONFLICT" as const] as const;
+      const old = new Map(entries.map((e) => [key(e), e]));
+      const result = merge ? new Map(old) : new Map<string, Entry>();
+      let created = 0,
+        updated = 0,
+        unchanged = 0;
+      for (const rule of rules) {
+        const e = compile(rule, 0),
+          id = key(e),
+          prev = old.get(id);
+        if (prev) {
+          e.ruleId = prev.ruleId;
+          if (
+            Equal.equals(e.responses, prev.responses) &&
+            e.path === prev.path &&
+            e.rule.template === prev.rule.template
+          ) {
+            e.progress = prev.progress;
+            if (prev.priority === e.priority && prev.rule.name === rule.name)
+              unchanged++;
+            else updated++;
+          } else updated++;
+        } else {
+          created++;
+          e.ruleId = "r" + (sequence + created);
+        }
+        result.set(id, e);
+      }
+      const next = Array.from(result.values(), (e, i) => ({
+        ...e,
+        sequence: i + 1,
+      }));
+      const names = new Set<string>();
+      for (const { rule } of next)
+        if (rule.name) {
+          if (names.has(rule.name))
+            return ["DUPLICATE_ROUTE_NAME" as const] as const;
+          names.add(rule.name);
+        }
+      if (next.length > 1000) return ["FIXTURE_TOO_LARGE" as const] as const;
+      const removed = entries.length + created - next.length;
+      const nextTitle = merge ? (name ?? title) : name;
+      const changed =
+        revision === 0 ||
+        created ||
+        updated ||
+        removed ||
+        title !== nextTitle ||
+        next.some((e, i) => entries[i]?.ruleId !== e.ruleId);
+      if (changed) revision++;
+      title = nextTitle;
+      sequence += created;
+      const routes = next.map((e) => ({
+        ruleId: e.ruleId,
+        ...(e.rule.name ? { name: e.rule.name } : {}),
+      }));
+      return [
+        { revision, routes, created, updated, unchanged, removed },
+        rebuild(next),
+      ] as const;
+    });
+  const edit = (
+    selector: { ruleId?: string; name?: string },
+    remove: boolean,
+  ) =>
+    change((entries) => {
+      let count = 0,
+        ruleId = "";
+      const next: Entry[] = [];
+      for (const e of entries) {
+        if (
+          (selector.name && selector.name !== e.rule.name) ||
+          (selector.ruleId && selector.ruleId !== e.ruleId)
+        )
+          next.push(e);
+        else {
+          count++;
+          ruleId = e.ruleId;
+          if (!remove) next.push({ ...e, progress: { cursor: 0 } });
+        }
+      }
+      if (!count && (selector.name || selector.ruleId))
+        return [undefined] as const;
+      return [{ count, ruleId, revision: ++revision }, rebuild(next)] as const;
+    });
+  return {
+    register,
+    save,
+    resolve,
+    rules: Effect.map(inspect, (i) => i.rules),
+    inspect,
+    definitions,
+    apply,
+    edit,
+  };
 });

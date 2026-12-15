@@ -57,6 +57,6 @@ excludeFiles = ["packages/core/src/Rule.ts"]
 
 # Include type-only imports, which disappear from the browser bundle.
 [[lint.overrides]]
-files = ["packages/core/src/{Engine,RuleData,Rule,Matcher,Behavior,Decision,Http,Response,ResponseInput}.ts"]
+files = ["packages/core/src/{Engine,Template,RuleData,Rule,Matcher,Behavior,Decision,Http,Response,ResponseInput}.ts"]
 [lint.overrides.rules]
-"no-restricted-imports" = ["error", { patterns = [{ regex = '^(?!effect$|\./(RuleData|Matcher|Behavior|Decision|Http|ResponseInput)\.js$)', message = "Keep the engine independent of RPC, sessions and transports." }] }]
+"no-restricted-imports" = ["error", { patterns = [{ regex = '^(?!effect(/crypto)?$|\./(Template|RuleData|Matcher|Behavior|Decision|Http|ResponseInput)\.js$)', message = "Keep the engine independent of RPC, sessions and transports." }] }]

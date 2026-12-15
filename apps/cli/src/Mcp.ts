@@ -7,8 +7,15 @@ import { version } from "../package.json";
 
 // Give the toolkit the external JSON Schema. Decode inside each handler so
 // invalid arguments get the same redacted diagnostic as the CLI.
-const input = (schema: Schema.Top) =>
-  Schema.toJsonSchemaDocument(schema, { onExcessProperty: "error" }).schema;
+const input = (
+  schema: Schema.Top,
+  onExcessProperty: "error" | "ignore" = "error",
+) => {
+  const doc = Schema.toJsonSchemaDocument(schema, { onExcessProperty });
+  return Object.keys(doc.definitions).length
+    ? { ...doc.schema, $defs: doc.definitions }
+    : doc.schema;
+};
 const operations = Operations.definitions;
 type Name = keyof typeof operations;
 const tool = <K extends Name>(name: K) => {
@@ -36,9 +43,7 @@ export const tools = Object.values(toolkit.tools).map((tool) => ({
   name: tool.name,
   description: Tool.getDescription(tool),
   inputSchema: input(operations[tool.name].payload),
-  outputSchema: Schema.toJsonSchemaDocument(tool.successSchema, {
-    onExcessProperty: "ignore",
-  }).schema,
+  outputSchema: input(tool.successSchema, "ignore"),
 }));
 export const mcp = Effect.gen(function* () {
   const remote = yield* DaemonClient;

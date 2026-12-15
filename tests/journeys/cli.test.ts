@@ -17,7 +17,7 @@ test("CLI idempotent cleanup and idle daemon shutdown", async () => {
   }
   await closed("http://127.0.0.1:" + port);
   expect((await cli.stop(port)).action).toBe("absent");
-  const path = socketDir + "/v5-" + cli.session + ".sock";
+  const path = socketDir + "/v6-" + cli.session + ".sock";
   for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
   expect(existsSync(path)).toBeFalse();
 }, 20000);
@@ -68,6 +68,12 @@ test("agent discovery and machine-readable invocation errors", async () => {
   expect(
     description(await invoke(0, "describe")).tools.map((t) => t.name),
   ).toEqual([
+    "validate",
+    "start",
+    "apply",
+    "export",
+    "reset",
+    "remove",
     "get",
     "stub",
     "stop",
@@ -94,7 +100,7 @@ test("agent discovery and machine-readable invocation errors", async () => {
 test("a stale socket from a killed daemon is recoverable", async () => {
   const cli = shell();
   const p = cli.spawn("_daemon", cli.session);
-  const path = socketDir + "/v5-" + cli.session + ".sock";
+  const path = socketDir + "/v6-" + cli.session + ".sock";
   try {
     for (let i = 0; i < 120 && !existsSync(path); i++) await Bun.sleep(20);
     expect(existsSync(path)).toBeTrue();

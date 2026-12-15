@@ -1,7 +1,20 @@
-import { Effect, Schema as S, SchemaIssue } from "effect";
+import { Effect, Schema as S } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
+  validRemove,
+  validReset,
+  Start,
+  Started,
+  Owned,
+  ApplyInput,
+  Applied,
+  FixtureSchema,
+  RemoveInput,
+  ResetInput,
+  Removed,
+  Reset,
   Failure,
+  checkTemplate,
   VerificationFailed,
   HistoryIncomplete,
   WaitTimeout,
@@ -36,8 +49,8 @@ import {
   responseIssue,
   RuleData,
   InvalidTarget,
-  IssueCode,
-  fieldIssue,
+  invalid,
+  strict,
   Get,
   Stop,
   Registration,
@@ -65,50 +78,13 @@ export const diagnostic = (error: Failure) =>
     message: error.message,
     suggestion: error.suggestion,
   });
-// Format paths without reflecting untrusted request values or response bodies.
-const isCode = S.is(IssueCode);
-const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1({
-  leafHook: (issue) => {
-    if (issue._tag === "InvalidValue" && isCode(issue.annotations?.message))
-      return issue.annotations.message;
-    return issue._tag === "MissingKey"
-      ? "Required field"
-      : issue._tag === "UnexpectedKey"
-        ? "Unexpected field"
-        : "Invalid value";
-  },
-  checkHook: (issue) => issue.filter.annotations?.expected,
-});
-export const invalid = (error: S.SchemaError) =>
-  new InvalidTarget({
-    issues: formatIssues(error.issue).issues.map((i) => {
-      const path = (i.path ?? []).map(String);
-      // Dynamic header and JSON keys can themselves contain supplied data.
-      const end = path.findIndex(
-        (k) =>
-          k === "headers" || k === "json" || k === "query" || k === "jsonExact",
-      );
-      const fields = end < 0 ? path : path.slice(0, end + 1);
-      if (isCode(i.message)) return fieldIssue(i.message, fields);
-      switch (fields.at(-1) ?? "") {
-        case "status":
-          return fieldIssue("INVALID_STATUS", fields);
-        case "headers":
-          return fieldIssue("INVALID_HEADER", fields);
-        case "json":
-          return fieldIssue("INVALID_JSON", fields);
-        default:
-          return fieldIssue("INVALID_FIELD", fields, i.message);
-      }
-    }),
-  });
-export const strict = { errors: "all", onExcessProperty: "error" } as const;
 const SdkRule = S.Struct({
   method: Method,
   path: Path,
   response: RouteResponse,
   match: S.optionalKey(MatchOptions),
 }).check(
+  S.makeFilter((o) => checkTemplate(o.path, o.response)),
   S.makeFilter(({ method, response }) => {
     const first = responseIssue({ ...response, method });
     const issue =
@@ -155,6 +131,29 @@ export const stopTarget = Effect.fnUntraced(function* (raw: string) {
   );
   return { port };
 });
+export const fixtureOperations = {
+  start: { payload: Start, success: Started, error: StubdError },
+  apply: {
+    payload: S.Struct({ ...Owned.fields, ...ApplyInput.fields }),
+    success: Applied,
+    error: StubdError,
+  },
+  export: { payload: Stop, success: FixtureSchema, error: StubdError },
+  remove: {
+    payload: S.Struct({ ...Stop.fields, ...RemoveInput.fields }).check(
+      validRemove,
+    ),
+    success: Removed,
+    error: StubdError,
+  },
+  reset: {
+    payload: S.Struct({ ...Stop.fields, ...ResetInput.fields }).check(
+      validReset,
+    ),
+    success: Reset,
+    error: StubdError,
+  },
+};
 export const inspections = {
   list: {
     payload: S.Record(S.String, S.Never),
@@ -192,15 +191,21 @@ export const inspections = {
 };
 export const operations = {
   ...inspections,
+  ...fixtureOperations,
   get: { payload: Get, success: Registration, error: StubdError },
   stub: { payload: Stub, success: Registration, error: StubdError },
   stop: { payload: Stop, success: Disposal, error: S.Never },
 };
 export const Api = RpcGroup.make(
   Rpc.make("register", { ...operations.stub, payload: Register }),
-  Rpc.make("stop", operations.stop),
+  Rpc.make("stop", { ...operations.stop, payload: Owned }),
+  Rpc.make("start", operations.start),
+  Rpc.make("apply", operations.apply),
+  Rpc.make("export", operations.export),
+  Rpc.make("remove", operations.remove),
+  Rpc.make("reset", operations.reset),
   Rpc.make("list", inspections.list),
-  Rpc.make("rules", inspections.rules),
+  Rpc.make("rules", { ...inspections.rules, payload: Owned }),
   Rpc.make("clear", inspections.clear),
   Rpc.make("capture", inspections.capture),
   Rpc.make("requests", inspections.requests),

@@ -1,3 +1,4 @@
+import { FixtureSchema, Summary } from "./Fixture.js";
 import * as Http from "./Http.js";
 import * as Response from "./Response.js";
 import * as Rule from "./Rule.js";
@@ -21,6 +22,14 @@ import {
 export * from "./ResponseInput.js";
 export * from "./RuleData.js";
 export * from "./Errors.js";
+export * from "./Fixture.js";
+import { template as parseTemplate } from "./Template.js";
+export {
+  randomUuid,
+  TemplateUuid,
+  templateHeaders,
+  maxBytes,
+} from "./Template.js";
 export const Port = S.Int.check(
   S.isBetween({ minimum: 1, maximum: 65535 }),
 ).pipe(S.brand("Port"));
@@ -64,6 +73,18 @@ const ephemeral = S.makeFilter(
     }),
   },
 );
+export function checkTemplate(path: string, response: RouteResponse) {
+  if (response.template)
+    for (const step of [response, ...(response.next ?? [])]) {
+      const issue = parseTemplate(
+        path,
+        step.text ?? step.json ?? null,
+        step.text !== undefined,
+      ).issue;
+      if (issue) return { path: ["template"], issue };
+    }
+  return true;
+}
 export const Stub = S.Struct({
   port: RequestedPort,
   path: Path,
@@ -71,14 +92,33 @@ export const Stub = S.Struct({
   ...RouteResponse.fields,
   match: S.optionalKey(MatchOptions),
   ...expiry,
-}).check(validResponse, validSequence, ephemeral);
+}).check(
+  validResponse,
+  validSequence,
+  ephemeral,
+  S.makeFilter((o) => checkTemplate(o.path, o)),
+);
 export const Register = S.Struct({
   port: RequestedPort,
   rule: RuleData,
   ...expiry,
 }).check(ephemeral);
 export type Register = typeof Register.Type;
+export const Start = S.Struct({
+  port: RequestedPort,
+  fixture: FixtureSchema,
+  ...expiry,
+}).check(ephemeral);
+export const Started = S.TaggedStruct("Started", {
+  ...Summary,
+  port: Port,
+  url: ListenerUrl,
+  owner: S.String,
+});
+export type Start = typeof Start.Type;
+export type Started = typeof Started.Type;
 export const Stop = S.Struct({ port: Port });
+export const Owned = S.Struct({ port: Port, owner: S.optionalKey(S.String) });
 export const Registration = S.TaggedStruct("Registered", {
   port: Port,
   url: ListenerUrl,
@@ -89,7 +129,7 @@ export const Disposal = S.TaggedStruct("Disposed", {
   port: Port,
   action: S.Literals(["stopped", "absent"]),
 });
-export type Stop = typeof Stop.Type;
+export type Stop = typeof Owned.Type;
 export type Get = typeof Get.Type;
 export type Registration = typeof Registration.Type;
 export type Disposal = typeof Disposal.Type;
@@ -98,16 +138,24 @@ export { Http, Response, Rule };
 export const exactRule = (
   method: Method,
   path: Path,
-  { next, ...first }: RouteResponse,
+  { next, template, ...first }: RouteResponse,
   options?: MatchOptions,
 ) => {
   const base = Http.exact(method)(path);
   const draft = options ? base.pipe(Http.matching(options)) : base;
   const response = Response.from(first);
-  if (!next) return Rule.respond(draft, response);
+  if (!next)
+    return template
+      ? new Rule.Rule({
+          match: draft.match,
+          template,
+          behavior: { _tag: "Static", response },
+        })
+      : Rule.respond(draft, response);
   const [head, ...tail] = next;
   return new Rule.Rule({
     match: draft.match,
+    ...(template ? { template } : {}),
     behavior: {
       _tag: "Sequence",
       response,
@@ -144,6 +192,7 @@ export const Capture = S.Struct({
 });
 export type CaptureOptions = Omit<typeof Capture.Type, "enabled">;
 export const RecordedRequest = S.Struct({
+  revision: S.optionalKey(S.Int),
   id: S.Int,
   timestamp: S.Int,
   method: S.String,
@@ -173,8 +222,10 @@ export const Observed = S.TaggedStruct("Observed", {
 export const Cleared = S.TaggedStruct("Cleared", { count: S.Int });
 export const Capturing = S.TaggedStruct("Capturing", Capture.fields);
 export const Rules = S.TaggedStruct("Rules", {
+  revision: S.optionalKey(S.Int),
   rules: S.Array(
     S.Struct({
+      name: S.optionalKey(S.String),
       method: Method,
       path: Path,
       status: S.Int,

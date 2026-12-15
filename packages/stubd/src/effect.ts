@@ -1,8 +1,17 @@
-import { Effect, type Scope } from "effect";
+import { Initial, strict, invalid } from "#model";
+import { Effect, Schema, type Scope } from "effect";
 import { makeServer } from "@stubd/runtime";
 import { platform } from "#platform";
 
 import type {
+  ApplyOptions,
+  Applied,
+  Removed,
+  Reset,
+  ResetInput,
+  RemoveInput,
+  FixtureData,
+  ServerOptions,
   RequestFilter,
   CaptureOptions,
   RecordedRequest,
@@ -52,6 +61,13 @@ export interface Server extends Routes<Effect.Effect<Registration, RuleError>> {
     enabled: boolean,
     options?: CaptureOptions,
   ) => Effect.Effect<Capturing, RuleError>;
+  readonly apply: (
+    fixture: unknown,
+    options?: ApplyOptions,
+  ) => Effect.Effect<Applied, RuleError>;
+  readonly reset: (selector?: ResetInput) => Effect.Effect<Reset, RuleError>;
+  readonly remove: (selector: RemoveInput) => Effect.Effect<Removed, RuleError>;
+  readonly export: Effect.Effect<FixtureData, RuleError>;
   readonly clear: Effect.Effect<Cleared, ServerClosed>;
   readonly rules: Effect.Effect<Rules, ServerClosed>;
   readonly port: Port;
@@ -60,16 +76,24 @@ export interface Server extends Routes<Effect.Effect<Registration, RuleError>> {
 }
 export const Stubd: {
   readonly make: (
-    port?: number,
+    port?: ServerOptions,
   ) => Effect.Effect<Server, BindError, Scope.Scope>;
 } = {
   make: (port = 0) =>
-    makeServer(port).pipe(
+    Schema.decodeUnknownEffect(Initial)(port, strict).pipe(
+      Effect.mapError(invalid),
+      Effect.flatMap((o) =>
+        typeof o === "number" ? makeServer(o) : makeServer(o.port, o.fixture),
+      ),
       Effect.provide(platform),
       Effect.map(
         ({
           port,
           url,
+          apply,
+          remove,
+          reset,
+          export: dump,
           route,
           use,
           requests,
@@ -81,6 +105,10 @@ export const Stubd: {
         }) => ({
           requests: (filter?: RequestFilter) =>
             Effect.map(requests(filter), (h) => h.requests),
+          apply,
+          remove,
+          reset,
+          export: dump,
           history: requests,
           verify,
           waitFor: (filter?: RequestFilter & { readonly timeoutMs?: number }) =>

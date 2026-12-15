@@ -1,6 +1,15 @@
-import { Schema as S } from "effect";
+import { Schema as S, SchemaIssue } from "effect";
 
 export const IssueCode = S.Literals([
+  "INVALID_TEMPLATE",
+  "UNKNOWN_TEMPLATE_REFERENCE",
+  "DUPLICATE_ROUTE_NAME",
+  "DUPLICATE_MATCHER",
+  "FIXTURE_TOO_LARGE",
+  "UNSUPPORTED_FIXTURE_VERSION",
+  "RULE_NOT_FOUND",
+  "REVISION_CONFLICT",
+  "INVALID_FIXTURE",
   "INVALID_FIELD",
   "INVALID_STATUS",
   "INVALID_JSON",
@@ -18,6 +27,42 @@ export const Issue = S.Struct({
   suggestion: S.String,
 });
 const guidance: Record<IssueCode, readonly [string, string]> = {
+  INVALID_TEMPLATE: [
+    "Invalid response template.",
+    "Check the fixture and active rules.",
+  ],
+  UNKNOWN_TEMPLATE_REFERENCE: [
+    "Unknown or disallowed template reference.",
+    "Check the fixture and active rules.",
+  ],
+  DUPLICATE_ROUTE_NAME: [
+    "Route names must be unique.",
+    "Check the fixture and active rules.",
+  ],
+  DUPLICATE_MATCHER: [
+    "Duplicate normalized matcher.",
+    "Check the fixture and active rules.",
+  ],
+  FIXTURE_TOO_LARGE: [
+    "Fixture exceeds its size or depth limit.",
+    "Check the fixture and active rules.",
+  ],
+  UNSUPPORTED_FIXTURE_VERSION: [
+    "Expected fixture version 1.",
+    "Check the fixture and active rules.",
+  ],
+  RULE_NOT_FOUND: [
+    "No rule matches this selector.",
+    "Check the fixture and active rules.",
+  ],
+  REVISION_CONFLICT: [
+    "The listener or rules have changed.",
+    "Check the fixture and active rules.",
+  ],
+  INVALID_FIXTURE: [
+    "Cannot read or decode the fixture.",
+    "Check the fixture and active rules.",
+  ],
   INVALID_FIELD: ["Invalid field.", "Check the input against stubd describe."],
   INVALID_STATUS: ["Invalid HTTP status.", "Use an integer from 200 to 599."],
   INVALID_JSON: ["Invalid JSON.", "Supply a valid JSON value."],
@@ -219,3 +264,44 @@ export const Failure = S.Union([StubdError, TransportFailure]);
 export type Failure = typeof Failure.Type;
 export type BindError = InvalidTarget | ListenFailed | PortInUse;
 export type RuleError = InvalidTarget | ServerClosed;
+
+// Format paths without reflecting untrusted request values or response bodies.
+const isCode = S.is(IssueCode);
+const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1({
+  leafHook: (issue) => {
+    if (issue._tag === "InvalidValue" && isCode(issue.annotations?.message))
+      return issue.annotations.message;
+    return issue._tag === "MissingKey"
+      ? "Required field"
+      : issue._tag === "UnexpectedKey"
+        ? "Unexpected field"
+        : "Invalid value";
+  },
+  checkHook: (issue) => issue.filter.annotations?.expected,
+});
+export const invalid = (error: S.SchemaError) =>
+  new InvalidTarget({
+    issues: formatIssues(error.issue).issues.map((i) => {
+      const path = (i.path ?? []).map(String);
+      // Dynamic header and JSON keys can themselves contain supplied data.
+      const end = path.findIndex(
+        (k) =>
+          k === "headers" || k === "json" || k === "query" || k === "jsonExact",
+      );
+      const fields = end < 0 ? path : path.slice(0, end + 1);
+      if (isCode(i.message)) return fieldIssue(i.message, fields);
+      switch (fields.at(-1) ?? "") {
+        case "version":
+          return fieldIssue("UNSUPPORTED_FIXTURE_VERSION", fields);
+        case "status":
+          return fieldIssue("INVALID_STATUS", fields);
+        case "headers":
+          return fieldIssue("INVALID_HEADER", fields);
+        case "json":
+          return fieldIssue("INVALID_JSON", fields);
+        default:
+          return fieldIssue("INVALID_FIELD", fields, i.message);
+      }
+    }),
+  });
+export const strict = { errors: "all", onExcessProperty: "error" } as const;

@@ -5,11 +5,17 @@ import base from "../tsconfig.base.json";
 import manifest from "../packages/stubd/package.json";
 
 const cli = "apps/cli/src/main.ts";
-const sdk = ["packages/stubd/src/index.ts", "packages/stubd/src/effect.ts"];
+const sdk = [
+  "packages/stubd/src/index.ts",
+  "packages/stubd/src/effect.ts",
+  "packages/stubd/src/fixture.ts",
+];
 const declarations = [
   ...sdk,
   "packages/stubd/src/Routes.ts",
   "packages/core/src/Model.ts",
+  "packages/core/src/Fixture.ts",
+  "packages/core/src/Template.ts",
   "packages/core/src/Matcher.ts",
   "packages/core/src/Behavior.ts",
   "packages/core/src/ResponseInput.ts",
@@ -111,6 +117,7 @@ export async function buildPackage(dir: string) {
         type: "module",
         files: [
           "cli.js",
+          "schema.json",
           "THIRD_PARTY_NOTICES.txt",
           "node/*.js",
           "types/**/*.d.ts",
@@ -118,13 +125,19 @@ export async function buildPackage(dir: string) {
         ],
         bin: { stubd: "./cli.js" },
 
-        exports: { ".": entry("index"), "./effect": entry("effect") },
+        exports: {
+          ".": entry("index"),
+          "./effect": entry("effect"),
+          "./fixture": entry("fixture"),
+          "./schema.json": "./schema.json",
+        },
         dependencies: workspace.workspaces.catalog,
       },
       null,
       2,
     ),
   );
+  copyFileSync("apps/docs/public/schemas/v1.json", out + "/schema.json");
   copyFileSync(
     "packages/stubd/THIRD_PARTY_NOTICES.txt",
     out + "/THIRD_PARTY_NOTICES.txt",

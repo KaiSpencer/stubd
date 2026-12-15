@@ -22,6 +22,7 @@ export default defineConfig({
     {
       text: "Guides",
       items: [
+        { text: "Reusable mock APIs", link: "/guides/fixtures" },
         { text: "Point your app at a mock", link: "/guides/endpoint" },
         { text: "Match requests on one endpoint", link: "/guides/matching" },
         { text: "Test with JavaScript", link: "/guides/javascript" },

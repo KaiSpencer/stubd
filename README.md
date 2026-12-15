@@ -85,6 +85,30 @@ For clients that use `mcpServers`, add this configuration and restart the client
 The agent still needs a way to run your client against the local server.
 Try the [Claude Code permissions test](https://stubd.vercel.app/recipes/claude-code) or [Playwright example](https://stubd.vercel.app/recipes/playwright).
 
+## Reuse a mock API
+
+Save this as `shop.stubd.json` and point your client at `SHOP_URL`.
+
+```json
+{
+  "version": 1,
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/products/:id",
+      "response": { "json": { "id": "{{params.id}}", "available": true } }
+    }
+  ]
+}
+```
+
+```sh
+npx stubd validate shop.stubd.json
+npx stubd run shop.stubd.json --env SHOP_URL -- npm test
+```
+
+Each run gets a free port and closes the mock when the command exits. For live editing use `npx stubd start shop.stubd.json --watch`. See [fixtures and templates](https://stubd.vercel.app/guides/fixtures) for export, reload and SDK examples.
+
 ## In tests
 
 Install the SDK with `npm install -D stubd`. Each test gets a free port and

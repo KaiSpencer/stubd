@@ -1,0 +1,21 @@
+{
+  "$schema": "https://stubd.vercel.app/schemas/v1.json",
+  "version": 1,
+  "routes": [
+    {
+      "name": "retry",
+      "method": "GET",
+      "path": "/stock",
+      "response": {
+        "status": 503,
+        "next": [
+          {
+            "json": {
+              "available": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

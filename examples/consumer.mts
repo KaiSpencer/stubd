@@ -124,3 +124,20 @@ const closing = api.close();
 assert.equal(closing, api[Symbol.asyncDispose]());
 await assert.rejects(api.get("/", { text: "late" }), { _tag: "ServerClosed" });
 await closing;
+
+import { Fixture } from "stubd/fixture";
+const fixture = Fixture.define({
+  version: 1,
+  routes: [
+    {
+      method: "GET",
+      path: "/products/:id",
+      response: { json: { id: "{{params.id}}" } },
+    },
+  ],
+});
+await using shop = await stub({ fixture });
+assert.deepEqual(await (await fetch(shop.url + "/products/42")).json(), {
+  id: "42",
+});
+assert.equal((await shop.apply(await shop.export())).unchanged, 1);

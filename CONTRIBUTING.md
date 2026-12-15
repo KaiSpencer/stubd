@@ -221,8 +221,10 @@ Keep the examples executable. The discovery contracts use Ajv to compare
 the emitted JSON Schema with the Effect decoder. Header names must also be
 unique ignoring case, which the runtime enforces across keys.
 
-The v5 session socket carries request conditions, response sequences, delays, expiry and inspection operations. A live v1, v2, v3 or v4 socket in a session
-without a v5 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
+Run `bun run schema:fixture` after changing the public fixture schema. The contract suite checks the generated document against Effect Schema and the docs build verifies the published asset.
+
+The v6 session socket carries fixture operations, templates, request conditions, response sequences, delays, expiry and inspection operations. A live v1, v2, v3, v4 or v5 socket in a session
+without a v6 daemon produces `INCOMPATIBLE_PROTOCOL` before any mutation.
 Bump the socket version for incompatible RPC changes and test both registration
 and stop against a legacy peer. Never replay a mutation to discover compatibility.
 

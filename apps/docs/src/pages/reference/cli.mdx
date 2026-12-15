@@ -134,3 +134,25 @@ Pass a concrete `:port` without a path. The action is `stopped` or `absent` if t
 Run `npx stubd --help` for version, completions, wizard and logging flags.
 
 Exit 0 means success. Expected operation failures exit 2 and unexpected internal failures exit 1. Read [troubleshooting](/reference/errors) before retrying.
+
+## JSON fixtures
+
+See [reusable mock APIs](/guides/fixtures) for the file format, template expressions, and upgrade notes. Use the following commands with a local fixture.
+
+```sh
+npx stubd describe fixture
+npx stubd validate shop.stubd.json
+npx stubd start shop.stubd.json --port 3001
+npx stubd apply :3001 shop.stubd.json --merge
+npx stubd export :3001 --output saved.stubd.json
+npx stubd reset :3001 --clear
+npx stubd remove :3001 r1
+npx stubd stop :3001
+npx stubd run shop.stubd.json --env SHOP_URL -- npm test
+```
+
+Use `--template` to opt into interpolation on single-route commands.
+
+```sh
+npx stubd get :3001/users/:id --template --json '{"id":"{{params.id}}"}'
+```

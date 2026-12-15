@@ -1,7 +1,18 @@
 #!/usr/bin/env bun
-import { Cause, Config, Console, Effect, Option, Schema } from "effect";
+import * as Files from "./FixtureFile";
+import {
+  FileSystem,
+  Cause,
+  Config,
+  Console,
+  Effect,
+  Option,
+  Schema,
+} from "effect";
 import { Argument, Command, Flag, CliOutput, CliError } from "effect/cli";
 import {
+  jsonSchema,
+  decodeFixture,
   stopTarget,
   invalidField,
   HeaderName,
@@ -116,6 +127,7 @@ const route = (method: Method) =>
     {
       address: Argument.String("target"),
       ...matchFlags,
+      template: Flag.Boolean("template").pipe(Flag.withDefault(false)),
       priority: Flag.String("priority").pipe(Flag.optional),
       text: Flag.String("text").pipe(Flag.optional),
       json: Flag.String("json").pipe(Flag.optional),
@@ -152,6 +164,7 @@ const route = (method: Method) =>
         const status = yield* parseFlag(o.status, parseStatus, "status");
         const result = yield* Operations.stub({
           ...input,
+          ...(o.template ? { template: true } : {}),
           ...(o.next.length
             ? {
                 next: yield* Effect.forEach(o.next, (v) =>
@@ -180,7 +193,7 @@ const route = (method: Method) =>
     Command.withDescription(
       "Serve " +
         method +
-        " on :port/path. Use :0 for an ephemeral port. Supply --text, --json or just --status. Repeat --header 'Name: value' for distinct headers. Use --delay-ms for latency, repeat --then with JSON responses, and set --ttl-ms on :0 to expire the listener.",
+        " on :port/path. Use :0 for an ephemeral port. Supply --text, --json or just --status. Repeat --header 'Name: value' for distinct headers. Use --template to interpolate response values, --delay-ms for latency, repeat --then with JSON responses, and set --ttl-ms on :0 to expire the listener.",
     ),
   );
 const stop = Command.make(
@@ -266,6 +279,7 @@ const inspect = (
             .map((r) =>
               [
                 r.ruleId,
+                ...(r.name ? [r.name] : []),
                 r.method,
                 r.path,
                 "→",
@@ -291,9 +305,161 @@ const inspect = (
         return yield* Console.log(JSON.stringify(result, null, 2));
     }
   }).pipe(Effect.provide(DaemonClient.layer(options.session)));
+const file = Argument.String("file");
+const optionalName = Flag.String("name").pipe(Flag.optional);
+const selector = (id: Option.Option<string>, name: Option.Option<string>) => ({
+  ...(Option.isSome(id) ? { ruleId: id.value } : {}),
+  ...(Option.isSome(name) ? { name: name.value } : {}),
+});
 const root = Command.make("stubd").pipe(
   Command.withSubcommands([
     ...methods.map(route),
+    Command.make("validate", { file, format }, (o) =>
+      Effect.gen(function* () {
+        const result = yield* Operations.validate(yield* Files.load(o.file));
+        yield* Console.log(
+          o.format === "json"
+            ? JSON.stringify(result)
+            : "Valid fixture · " + result.count + " routes",
+        );
+      }),
+    ).pipe(Command.withDescription("Validate a JSON fixture offline")),
+    Command.make(
+      "start",
+      {
+        ...common,
+        file,
+        port: Flag.Int("port").pipe(Flag.withDefault(0)),
+        ttl: Flag.Int("ttl-ms").pipe(Flag.optional),
+        watch: Flag.Boolean("watch").pipe(Flag.withDefault(false)),
+      },
+      (o) =>
+        Effect.gen(function* () {
+          if (o.watch) {
+            if (Option.isSome(o.ttl))
+              return yield* invalidField("INVALID_FIELD", "ttlMs");
+            return yield* Effect.scoped(Files.watch(o.file, o.port, o.format));
+          }
+          const fixture = yield* decodeFixture(yield* Files.load(o.file));
+          const result = yield* Operations.definitions.start.run({
+            fixture,
+            port: o.port,
+            ...(Option.isSome(o.ttl) ? { ttlMs: o.ttl.value } : {}),
+          });
+          yield* Files.display(result, o.format, fixture);
+        }).pipe(Effect.provide(DaemonClient.layer(o.session))),
+    ).pipe(
+      Command.withDescription(
+        "Start a fixture on a new port. Use --watch for live reload.",
+      ),
+    ),
+    Command.make(
+      "apply",
+      {
+        ...addressed,
+        file,
+        merge: Flag.Boolean("merge").pipe(Flag.withDefault(false)),
+        revision: Flag.Int("revision").pipe(Flag.optional),
+      },
+      (o) =>
+        Effect.gen(function* () {
+          const result = yield* Operations.definitions.apply.run({
+            ...(yield* stopTarget(o.address)),
+            fixture: yield* Files.load(o.file),
+            mode: o.merge ? "merge" : "replace",
+            ...(Option.isSome(o.revision)
+              ? { revision: o.revision.value }
+              : {}),
+          });
+          yield* Console.log(
+            o.format === "json"
+              ? JSON.stringify(result)
+              : `Applied revision ${result.revision} · ${result.created} created, ${result.updated} updated, ${result.unchanged} unchanged, ${result.removed} removed`,
+          );
+        }).pipe(Effect.provide(DaemonClient.layer(o.session))),
+    ).pipe(Command.withDescription(Operations.definitions.apply.description)),
+    Command.make(
+      "export",
+      { ...addressed, output: Flag.String("output").pipe(Flag.optional) },
+      (o) =>
+        Effect.gen(function* () {
+          const fixture = yield* Operations.definitions.export.run(
+            yield* stopTarget(o.address),
+          );
+          const data = JSON.stringify(
+            fixture,
+            null,
+            o.format === "json" ? 0 : 2,
+          );
+          if (Option.isNone(o.output)) return yield* Console.log(data);
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs
+            .writeFileString(o.output.value, data + "\n", {
+              flag: "wx",
+              mode: 0o600,
+            })
+            .pipe(
+              Effect.mapError(() => invalidField("INVALID_FIELD", "output")),
+            );
+        }).pipe(Effect.provide(DaemonClient.layer(o.session))),
+    ).pipe(Command.withDescription(Operations.definitions.export.description)),
+    Command.make(
+      "remove",
+      {
+        ...addressed,
+        id: Argument.String("id").pipe(Argument.optional),
+        name: optionalName,
+      },
+      (o) =>
+        Effect.gen(function* () {
+          const result = yield* Operations.definitions.remove.run({
+            ...(yield* stopTarget(o.address)),
+            ...selector(o.id, o.name),
+          });
+          yield* Console.log(
+            o.format === "json"
+              ? JSON.stringify(result)
+              : "Removed " + result.ruleId,
+          );
+        }).pipe(Effect.provide(DaemonClient.layer(o.session))),
+    ).pipe(Command.withDescription(Operations.definitions.remove.description)),
+    Command.make(
+      "reset",
+      {
+        ...addressed,
+        id: Flag.String("rule").pipe(Flag.optional),
+        name: optionalName,
+        clear: Flag.Boolean("clear").pipe(Flag.withDefault(false)),
+      },
+      (o) =>
+        Effect.gen(function* () {
+          const result = yield* Operations.definitions.reset.run({
+            ...(yield* stopTarget(o.address)),
+            ...selector(o.id, o.name),
+            clear: o.clear,
+          });
+          yield* Console.log(
+            o.format === "json"
+              ? JSON.stringify(result)
+              : "Reset " + result.count + " rules",
+          );
+        }).pipe(Effect.provide(DaemonClient.layer(o.session))),
+    ).pipe(Command.withDescription(Operations.definitions.reset.description)),
+    Command.make(
+      "run",
+      { file, env: Flag.String("env").pipe(Flag.withDefault("STUBD_URL")) },
+      (o) =>
+        Effect.scoped(Files.runChild(o.file, o.env, childArgs)).pipe(
+          Effect.map((code) => {
+            process.exitCode = Number(code);
+          }),
+        ),
+    ).pipe(
+      Command.withDescription(
+        "Run a command with a temporary fixture. Pass -- followed by the command and arguments.",
+      ),
+    ),
+
     Command.make("list", common, (o) =>
       inspect(list, o, Effect.succeed({})),
     ).pipe(Command.withDescription(list.description)),
@@ -341,43 +507,70 @@ const root = Command.make("stubd").pipe(
       (o) => inspect(waitFor, o, filters(o)),
     ).pipe(Command.withDescription(waitFor.description)),
     stop,
-    Command.make("describe", {}, () =>
-      Console.log(
-        JSON.stringify({
-          version,
-          tools,
-          cli: {
-            ...Operations.examples,
-            conditional: [
-              "post",
-              ":0/orders/:id/pay",
-              "--query",
-              "mode=test",
-              "--match-header",
-              "X-Version: 2",
-              "--match-json",
-              '{"card":"declined"}',
-              "--status",
-              "402",
-              "--format",
-              "json",
-            ],
-            explain: ["requests", ":<port>", "--explain", "--format", "json"],
-            verifyRule: [
-              "verify",
-              ":<port>",
-              "--rule",
-              "<ruleId>",
-              "--times",
-              "1",
-              "--format",
-              "json",
-            ],
-            session:
-              "Use STUBD_SESSION or --session to isolate a task. Stop each allocated port.",
-          },
-        }),
-      ),
+    Command.make(
+      "describe",
+      { topic: Argument.String("topic").pipe(Argument.optional) },
+      ({ topic }) =>
+        Option.isSome(topic)
+          ? Console.log(
+              JSON.stringify(
+                topic.value === "fixture"
+                  ? jsonSchema()
+                  : (tools.find((t) => t.name === topic.value) ?? {}),
+              ),
+            )
+          : Console.log(
+              JSON.stringify({
+                version,
+                tools,
+                cli: {
+                  ...Operations.examples,
+                  run: [
+                    "run",
+                    "api.stubd.json",
+                    "--env",
+                    "API_URL",
+                    "--",
+                    "npm",
+                    "test",
+                  ],
+                  watch: ["start", "api.stubd.json", "--watch"],
+                  conditional: [
+                    "post",
+                    ":0/orders/:id/pay",
+                    "--query",
+                    "mode=test",
+                    "--match-header",
+                    "X-Version: 2",
+                    "--match-json",
+                    '{"card":"declined"}',
+                    "--status",
+                    "402",
+                    "--format",
+                    "json",
+                  ],
+                  explain: [
+                    "requests",
+                    ":<port>",
+                    "--explain",
+                    "--format",
+                    "json",
+                  ],
+                  verifyRule: [
+                    "verify",
+                    ":<port>",
+                    "--rule",
+                    "<ruleId>",
+                    "--times",
+                    "1",
+                    "--format",
+                    "json",
+                  ],
+                  session:
+                    "Use STUBD_SESSION or --session to isolate a task. Stop each allocated port.",
+                },
+              }),
+            ),
     ),
     Command.make("mcp", { session }, (o) =>
       mcp.pipe(Effect.provide(DaemonClient.layer(o.session))),
@@ -385,6 +578,10 @@ const root = Command.make("stubd").pipe(
   ]),
 );
 const args = process.argv.slice(2);
+const childArgs =
+  args[0] === "run" && args.includes("--")
+    ? args.splice(args.indexOf("--")).slice(1)
+    : [];
 const json = args.some(
   (arg, i) =>
     arg === "--format=json" || (arg === "--format" && args[i + 1] === "json"),
