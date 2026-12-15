@@ -22,22 +22,38 @@ plan() {
   fi
 }
 
+local_plan() {
+  local actual
+  local expected=$1
+  shift
+  actual=$(bash "$scripts/plan.sh" --local "$@" 2>/dev/null)
+  if [[ "$actual" != "$expected" ]]; then
+    echo "Expected local checks $expected, got $actual" >&2
+    exit 1
+  fi
+}
+
 manifest=packages/stubd/package.json
 commit "$manifest" '{"version":"1.0.0"}'
 base=$(git rev-parse HEAD)
 commit CONTRIBUTING.md
 plan pull_request '[]' false
+local_plan '' HEAD^1
 commit README.md
 plan pull_request '["artifacts"]' false
+local_plan artifacts HEAD^1
 commit apps/docs/src/pages/nested/guide.mdx
 plan pull_request '["docs","artifacts"]' true
+local_plan $'docs\nartifacts' HEAD^1
 commit packages/core/src/module.ts
 plan pull_request '["quality","tests","artifacts"]' false
+local_plan $'quality\ntests\nartifacts' HEAD^1
 plan merge_group '["types","tests","artifacts"]' false HEAD^1
 plan merge_group '["types","tests","artifacts"]' true "$base"
 plan merge_group '["types","tests","artifacts","audit"]' true missing-base 2>/dev/null
 commit bun.lock
 plan pull_request '["quality","tests","artifacts","audit"]' true
+local_plan $'quality\ndocs\ntests\nartifacts\naudit\nworkflows' HEAD^1
 commit .changeset/entry.md
 plan pull_request '[]' false
 plan merge_group '["types","tests","artifacts","audit"]' true HEAD~2
@@ -68,3 +84,26 @@ release unavailable 404 'release=true'
 release "$base" 200 ''
 release '' 404 'release=true'
 if STATUS=503 BEFORE='' bash "$scripts/release.sh" 2>/dev/null; then exit 1; fi
+
+# Compare the branch, index, worktree and untracked files independently.
+(
+  mkdir local-fixture
+  cd local-fixture
+  git init -q
+  git config user.name CI
+  git config user.email ci@example.invalid
+  commit CONTRIBUTING.md
+  git update-ref refs/remotes/origin/main HEAD
+  commit README.md
+  local_plan $'quality\ndocs\ntests\nartifacts\naudit\nworkflows'
+  local_plan $'quality\ndocs\ntests\nartifacts\naudit\nworkflows' missing-base
+  mkdir -p apps/docs tests/contracts
+  touch apps/docs/theme.ts
+  git add apps/docs/theme.ts
+  local_plan $'quality\ndocs'
+  local_plan $'quality\ndocs\nartifacts' origin/main
+  echo unstaged >> README.md
+  local_plan $'quality\ndocs\nartifacts'
+  touch $'tests/contracts/two\nlines.ts'
+  local_plan $'quality\ndocs\ntests\nartifacts'
+)

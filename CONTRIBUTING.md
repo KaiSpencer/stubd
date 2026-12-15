@@ -12,8 +12,12 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
   It installs the tarball in a temporary consumer outside the checkout. npm
   may fetch dependencies. TypeScript checks the consumer declarations with
   library checking enabled. Node and Bun both execute the example.
-- `bun run verify:changed --dry-run` prints the selection for uncommitted changes.
-  Documentation and contract-test-only changes skip the artifact matrix.
+- `bun run verify:changed --dry-run` explains which checks each staged,
+  unstaged or untracked path selects. Add `--base=origin/main` to include
+  commits since the merge base with your local origin/main ref. Omit
+  `--dry-run` to run the plan. The selector uses Bash and Git and follows
+  the PR rules below, including the dependency audit. Workflow validation
+  stays in CI. An empty diff or unavailable base selects all checks.
 - `bun run build:local` creates one AOT executable at `dist/stubd` and the publishable
   `dist/stubd.tgz`. Bun also generates experimental AOT source next to declarations
   in dist/decl. Only the declarations go into the package alongside built JS.

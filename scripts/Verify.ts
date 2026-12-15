@@ -5,7 +5,7 @@ import workspace from "../package.json";
 import assert from "node:assert/strict";
 
 const bun = process.execPath;
-const dry = process.argv.includes("--dry-run");
+
 const run = (
   cmd: string[],
   cwd = process.cwd(),
@@ -16,7 +16,6 @@ const run = (
     cmd.map((s) => (s === bun ? "bun" : s)).join(" "),
     env["STUBD_BIN"] ?? "",
   );
-  if (dry) return;
   const p = Bun.spawnSync(cmd, {
     cwd,
     env: { ...process.env, ...env },
@@ -32,7 +31,48 @@ assert(
   "Unknown verification stage",
 );
 
-if (stage === "all" || stage === "quality") {
+const base = process.argv.find((arg) => arg.startsWith("--base="))?.slice(7);
+const changed = process.argv.includes("--changed") && stage === "all";
+assert(
+  base === undefined || changed,
+  "--base requires verify:changed without a specific stage",
+);
+
+function plan() {
+  if (changed) {
+    console.log(
+      "Checking",
+      base === undefined
+        ? "local changes"
+        : `changes since the merge base with ${base} plus local changes`,
+    );
+    const result = Bun.spawnSync(
+      [
+        "bash",
+        resolve(import.meta.dir, "../.github/scripts/plan.sh"),
+        "--local",
+        ...(base === undefined ? [] : [base]),
+      ],
+      { stderr: "inherit" },
+    );
+    assert.equal(result.exitCode, 0, "Could not select verification checks");
+    return result.stdout.toString().split("\n").filter(Boolean);
+  }
+  if (stage === "all") return ["quality", "docs", "tests", "artifacts"];
+  if (
+    (stage === "quality" || stage === "types") &&
+    !process.argv.includes("--skip-docs")
+  )
+    return [stage, "docs"];
+  return [stage];
+}
+
+const checks = new Set(plan());
+if (checks.delete("workflows")) console.log("CI also validates workflows");
+console.log("Selected checks:", [...checks].join(", ") || "none");
+if (process.argv.includes("--dry-run")) process.exit(0);
+
+if (checks.has("quality")) {
   const files = [
     "packages",
     "apps",
@@ -53,66 +93,39 @@ if (stage === "all" || stage === "quality") {
   ]);
   run([bun, "lint", "--type-aware", "--max-warnings=0", ...files]);
 }
-if (stage === "all" || stage === "quality" || stage === "types") {
+if (checks.has("quality") || checks.has("types")) {
   run([bun, "run", "check:effect"]);
   for (const project of new Bun.Glob(
     "{apps,packages}/*/tsconfig.json",
   ).scanSync("."))
     run([bun, "check", "-p", project]);
 }
-if (
-  stage === "all" ||
-  stage === "docs" ||
-  ((stage === "quality" || stage === "types") &&
-    !process.argv.includes("--skip-docs"))
-) {
+if (checks.has("docs")) {
   run([bun, "run", "docs:build"]);
-  if (!dry) {
-    const site = "https://stubd.vercel.app";
-    const output = "apps/docs/dist/public/";
-    const sitemap = await Bun.file(output + "sitemap.xml").text();
-    const index = await Bun.file(output + "llms.txt").text();
+  const site = "https://stubd.vercel.app";
+  const output = "apps/docs/dist/public/";
+  const sitemap = await Bun.file(output + "sitemap.xml").text();
+  const index = await Bun.file(output + "llms.txt").text();
+  assert(
+    (await Bun.file(output + "robots.txt").text()).includes(
+      "Sitemap: " + site + "/sitemap.xml",
+    ),
+  );
+  for (const page of new Bun.Glob("{recipes,compare}/*.mdx").scanSync(
+    "apps/docs/src/pages",
+  )) {
+    const route = "/" + page.slice(0, -4);
+    assert(sitemap.includes("<loc>" + site + route + "</loc>"), route);
     assert(
-      (await Bun.file(output + "robots.txt").text()).includes(
-        "Sitemap: " + site + "/sitemap.xml",
-      ),
+      index.includes("(" + route + ".md)") ||
+        index.includes("(" + site + route + ".md)"),
+      route,
     );
-    for (const page of new Bun.Glob("{recipes,compare}/*.mdx").scanSync(
-      "apps/docs/src/pages",
-    )) {
-      const route = "/" + page.slice(0, -4);
-      assert(sitemap.includes("<loc>" + site + route + "</loc>"), route);
-      assert(
-        index.includes("(" + route + ".md)") ||
-          index.includes("(" + site + route + ".md)"),
-        route,
-      );
-    }
   }
 }
-if (stage === "all" || stage === "tests") run([bun, "test", "./tests"]);
-if (stage !== "all" && stage !== "artifacts") process.exit(0);
-if (process.argv.includes("--changed")) {
-  const changes = Bun.spawnSync([
-    "git",
-    "status",
-    "--porcelain",
-    "--untracked-files=all",
-  ]);
-  assert.equal(changes.exitCode, 0);
-  const paths = changes.stdout
-    .toString()
-    .trimEnd()
-    .split("\n")
-    .map((line) => line.slice(3));
-  if (
-    paths.length &&
-    paths.every(
-      (path) => path.endsWith(".md") || path.startsWith("tests/contracts/"),
-    )
-  )
-    process.exit(0);
-}
+if (checks.has("tests")) run([bun, "test", "./tests"]);
+if (checks.has("audit")) run([bun, "audit", "--audit-level=high"]);
+if (!checks.has("artifacts")) process.exit(0);
 run([bun, "scripts/Build.ts"]);
 const journeys = (bin: string, extra: Record<string, string> = {}) =>
   run(
