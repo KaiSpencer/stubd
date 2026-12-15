@@ -4,6 +4,10 @@ root=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 channel=${1:-pinned}
+case ${2:-} in
+  ""|vitest|playwright) ;;
+  *) echo "Unknown runner: $2" >&2; exit 2 ;;
+esac
 
 version() {
   case "$channel" in
@@ -35,6 +39,7 @@ failures() {
 }
 
 for runner in vitest playwright; do
+  if [[ -n ${2:-} && $runner != "$2" ]]; then continue; fi
   mkdir "$tmp/$runner"
   cd "$tmp/$runner"
   echo '{"private":true,"type":"module"}' > package.json
@@ -83,6 +88,8 @@ for runner in vitest playwright; do
   failures || { cat failures.json; exit 1; }
   trap - ERR
 done
+
+if [[ -n ${2:-} ]]; then exit 0; fi
 
 # Both sets of public types must also coexist in one project.
 install "vitest@$(version vitest)"

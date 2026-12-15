@@ -63,6 +63,15 @@ the tested tarball. Nightly maintenance runs the dependency audit and verifies
 Node 24 and the latest Bun canary separately. The Benchmarks workflow runs
 the full comparison nightly.
 
+Scheduled Maintenance and Benchmarks runs open one issue per failing job,
+update it on repeated failures and close it after recovery. Pull requests,
+manual dispatches and cancellations do not file issues. Keep job names stable
+because the reporter uses them to identify incidents. Only the reporting job
+has issue write access. Its lifecycle tests use a simulated GitHub client.
+
+To reproduce a nightly runner job, run `bun run test:integrations latest vitest`
+or substitute `minimum` and/or `playwright`. The four jobs run independently.
+
 For workflow changes, run `actionlint` and `shellcheck .github/scripts/*.sh`.
 Run `bun audit --audit-level=high` for the audit. When changing `.bun-version`,
 update `packageManager` in `package.json` to match and record the new binary’s
