@@ -80,13 +80,22 @@ use them. Other Effect warnings remain visible. Effect errors fail verification.
 
 ## Continuous integration
 
-Pull requests, merge groups and manual runs use the same required `CI` job.
-It installs the pinned toolchain and dependencies, then runs `bun run verify`.
-Run that command locally to reproduce the job. Once it passes, add the PR
-to the merge queue. GitHub checks the combined code again.
+Pull requests, merge groups and manual runs split `bun run verify` across
+four parallel runners. The required `CI` check waits for all four and fails
+if any job fails, is cancelled or is skipped. Reproduce the full suite with
+`bun run verify` or run one group locally.
 
-GitHub Actions restores Turbo's cache for the runner platform, Bun revision
-and lockfile. Main pushes warm the cache for future PRs by running workspace
+| Job | Local command |
+| --- | --- |
+| Static analysis and types | `bun run turbo run format:check lint:check check:effect check:types` |
+| Source tests and journeys | `bun run test` |
+| Package and consumer tests | `bun run turbo run test:artifacts` |
+| Documentation | `bun run docs:build` |
+
+Keep the tasks in the Verify workflow aligned with the root `verify` script.
+The package job builds and tests the same files on one runner. The other
+three jobs use separate Turbo caches keyed by job, runner platform, Bun
+revision and lockfile. Main pushes warm the cache for future PRs by running workspace
 type checks, source journeys and the checked docs build. Compatibility jobs
 use fresh runners without this task cache.
 
