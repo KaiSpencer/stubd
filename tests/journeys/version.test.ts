@@ -8,11 +8,10 @@ import { shell } from "./shell";
 // Verify runs the compiled binary, then the npm executable in process mode.
 // Standalone E2E uses cached binaries independently of any local tarball.
 const tarball =
-  process.env["STUBD_TARBALL"] ??
-  (process.env["STUBD_BIN"] === "dist/stubd" ||
+  process.env["STUBD_BIN"] === "dist/stubd" ||
   process.env["STUBD_VIA"] === "process"
     ? "dist/stubd.tgz"
-    : undefined);
+    : undefined;
 const expected = tarball
   ? Schema.decodeUnknownSync(
       Schema.fromJsonString(
