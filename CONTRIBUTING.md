@@ -6,7 +6,7 @@ from the runtime banner. The tested revision is 174554cc2. Full verification
 also needs npm and Node with TypeScript stripping and async disposal (tested on Node 26).
 
 - `bun install --frozen-lockfile` installs the workspace.
-- `bun test` exercises the source. Use `bun test ./tests/contracts` for a fast inner loop.
+- `bun test` exercises the source. Use `bun run test:unit` for a fast inner loop.
 - `bun run verify` checks formatting, lint, root and workspace types, runs tests,
   builds local artifacts and repeats process journeys against each artifact.
   It installs the tarball in a temporary consumer outside the checkout. npm
@@ -90,12 +90,18 @@ Bun discovers and runs every test. Use these commands from the repository root.
 | Command | What it exercises |
 | --- | --- |
 | `bun test` | All tests against source |
+| `bun run test:unit` | Source contracts and harness checks without process journeys |
+| `bun run verify --stage=tests` | All source tests with up to four concurrent journeys |
 | `bun test ./tests/contracts` | Core, engine, lifecycle and transport checks |
 | `bun test ./tests/journeys/routes.contract.test.ts -t "empty body"` | One contract against source |
 | `bun run test:e2e --report parity` | Built AOT CLI and MCP, installed JavaScript and Effect APIs |
 | `bun run test:e2e --via js` | One interface. Choices are `cli`, `mcp`, `js` and `effect` |
 | `bun run test:e2e --no-build` | Built tests with current cached artifacts only |
 | `bun run verify` | Fresh builds, source and built suites, external consumer and installed Node CLI |
+
+Source verification runs `test:unit` first, then starts a separate Bun process
+for `tests/journeys`. Only journeys opt into concurrency. New tests elsewhere
+under `tests/` join the serial run automatically.
 
 The E2E script prepares artifacts and invokes `bun test` with concurrency four.
 The MCP ownership journey also uses the CLI in its session. The parity report

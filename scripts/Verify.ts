@@ -27,7 +27,9 @@ const run = (
 const stage =
   process.argv.find((arg) => arg.startsWith("--stage="))?.slice(8) ?? "all";
 assert(
-  ["all", "quality", "types", "docs", "tests", "artifacts"].includes(stage),
+  ["all", "quality", "types", "docs", "unit", "tests", "artifacts"].includes(
+    stage,
+  ),
   "Unknown verification stage",
 );
 
@@ -123,21 +125,25 @@ if (checks.has("docs")) {
     );
   }
 }
-if (checks.has("tests")) run([bun, "test", "./tests"]);
+const journeyArgs = ["--concurrent", "--max-concurrency=4", "./tests/journeys"];
+if (checks.has("tests") || checks.has("unit")) {
+  // CLI ignores replace bunfig.toml's list. Keep new suites serial by default.
+  run([
+    bun,
+    "test",
+    "--path-ignore-patterns=**/repos/**",
+    "--path-ignore-patterns=**/dist/**",
+    "--path-ignore-patterns=tests/journeys/**",
+    "./tests",
+  ]);
+  if (checks.has("tests")) run([bun, "test", ...journeyArgs]);
+}
 if (checks.has("audit")) run([bun, "audit", "--audit-level=high"]);
 if (!checks.has("artifacts")) process.exit(0);
 run([bun, "scripts/Build.ts"]);
 const journeys = (bin: string, extra: Record<string, string> = {}) =>
   run(
-    [
-      bun,
-      "test",
-      "--preload",
-      "./tests/e2e/Contract.ts",
-      "--concurrent",
-      "--max-concurrency=4",
-      "./tests/journeys",
-    ],
+    [bun, "test", "--preload", "./tests/e2e/Contract.ts", ...journeyArgs],
     process.cwd(),
     {
       STUBD_CHECK_COVERAGE: "1",

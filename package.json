@@ -34,6 +34,7 @@
     "verify": "bun scripts/Verify.ts",
     "verify:changed": "bun scripts/Verify.ts --changed",
     "build:local": "bun scripts/Build.ts",
+    "test:unit": "bun scripts/Verify.ts --stage=unit",
     "test:e2e": "bun scripts/E2E.ts",
     "bench": "bun benchmarks/Smoke.ts",
     "docs": "bun run --cwd apps/docs dev",
