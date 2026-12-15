@@ -130,3 +130,95 @@ testEffect(
     expect((yield* Fiber.join(active)).request.id).toBe(102);
   }),
 );
+
+testEffect(
+  "body demand follows pending filters across clear, interruption and live matches",
+  TestClock.layer(),
+  Effect.gen(function* () {
+    const h = yield* makeHistory;
+    const row = {
+      method: "POST",
+      path: "/orders/1",
+      headers: {},
+      headersTruncated: false,
+      status: 200,
+      matched: true,
+      capture: "off",
+    } as const;
+    const filter = {
+      path: "/orders/:id",
+      headers: { "X-Key": " value " },
+      query: { tag: ["b", "a"] },
+      jsonExact: null,
+    };
+    const fields = {
+      headers: { "x-key": "value" },
+      query: [
+        ["tag", "a"],
+        ["tag", "b"],
+      ],
+    } as const;
+    const old = yield* h.begin;
+    yield* old.append(row);
+    expect((yield* Effect.flip(h.requests(filter)))._tag).toBe(
+      "HistoryIncomplete",
+    );
+    const pending = yield* Effect.forkChild(h.waitFor(filter), {
+      startImmediately: true,
+    });
+    const other = yield* Effect.forkChild(h.waitFor({ json: false }), {
+      startImmediately: true,
+    });
+    expect(old.requiresBody(row, row)).toBeTrue();
+    yield* Fiber.interrupt(other);
+    expect(old.requiresBody(row, row)).toBeFalse();
+    yield* h.clear;
+    const current = yield* h.begin;
+    expect(current.requiresBody({ ...row, path: "/" }, fields)).toBeFalse();
+    expect(current.requiresBody(row, { ...fields, headers: {} })).toBeFalse();
+    expect(
+      current.requiresBody(row, { ...fields, query: [["tag", "a"]] }),
+    ).toBeFalse();
+    expect(current.requiresBody(row, fields)).toBeTrue();
+    const live = { ...fields, bodyKnown: true, json: null };
+    yield* old.append(row, live);
+    yield* current.append(row, { ...live, json: false });
+    yield* (yield* h.begin).append(row, live);
+    const { request } = yield* Fiber.join(pending);
+    expect(request.id).toBe(3);
+    expect(request.body).toBeUndefined();
+    expect(current.requiresBody(row, fields)).toBeFalse();
+  }),
+);
+
+testEffect(
+  "waitFor skips unknown evidence and returns the earliest retained match",
+  TestClock.layer(),
+  Effect.gen(function* () {
+    const h = yield* makeHistory;
+    const row = {
+      method: "POST",
+      path: "/orders",
+      headers: { "x-key": "value" },
+      headersTruncated: false,
+      status: 200,
+      matched: true,
+      explanations: ["matched"],
+    } as const;
+    yield* (yield* h.begin).append({ ...row, capture: "off" });
+    for (const id of [1, 2])
+      yield* (yield* h.begin).append({
+        ...row,
+        capture: "captured",
+        validJson: true,
+        body: { id, ok: true },
+      });
+    const filter = { headers: { "X-Key": "value" }, json: { ok: true } };
+    const first = yield* h.waitFor(filter);
+    expect(first.request.id).toBe(2);
+    expect(first.request.explanations).toBeUndefined();
+    expect(
+      (yield* h.waitFor({ ...filter, explain: true })).request.explanations,
+    ).toEqual(["matched"]);
+  }),
+);
