@@ -1,0 +1,36 @@
+{
+  "created": {
+    "_tag": "Registered",
+    "port": "<port>",
+    "url": "http://127.0.0.1:<port>/probe",
+    "action": "created",
+    "ruleId": "r1"
+  },
+  "list": {
+    "_tag": "Listeners",
+    "ports": ["<port>"]
+  },
+  "rules": {
+    "_tag": "Rules",
+    "rules": [
+      {
+        "method": "GET",
+        "path": "/probe",
+        "status": 200,
+        "ruleId": "r1",
+        "priority": 0,
+        "conditions": []
+      }
+    ]
+  },
+  "stopped": {
+    "_tag": "Disposed",
+    "port": "<port>",
+    "action": "stopped"
+  },
+  "absent": {
+    "_tag": "Disposed",
+    "port": "<port>",
+    "action": "absent"
+  }
+}

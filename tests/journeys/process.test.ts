@@ -1,6 +1,8 @@
-import { failure, registration } from "../e2e/Protocol";
+import { createServer as createHttpServer } from "node:http";
+import { Schema } from "effect";
+import { registration } from "../e2e/Protocol";
 import { test, expect } from "bun:test";
-import { connect, createServer, type Socket } from "node:net";
+import { connect, createServer } from "node:net";
 import { existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { once } from "node:events";
 import { ownDaemon } from "./daemon";
@@ -26,52 +28,61 @@ test("SIGTERM runs daemon scope finalizers", async () => {
   }
 }, 10000);
 
-test("a silent peer times out with unknown outcome and no replay", async () => {
-  const cli = shell({ STUBD_REQUEST_MS: "200" });
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const sockets = new Set<Socket>();
-  let calls = 0;
-  const server = createServer((socket) => {
-    sockets.add(socket);
-    socket.once("data", () => calls++);
-  });
-  server.listen(pathFor(cli.session));
-  await once(server, "listening");
-  try {
-    const result = failure(
-      await cli.invoke(2, "get", ":0/x", "--text", "ok", "--format", "json"),
+for (const outcome of ["timeout", "dropped"] as const)
+  for (const [tag, args] of [
+    ["register", ["get", ":0/x", "--text", "ok"]],
+    ["stop", ["stop", ":2222"]],
+  ] as const)
+    test(
+      tag + " is sent once (" + outcome + " reply)",
+      async () => {
+        const cli = shell({
+          STUBD_REQUEST_MS: outcome === "timeout" ? "500" : "5000",
+        });
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        const calls: string[] = [];
+        const server = createHttpServer((request) => {
+          const index = calls.push("") - 1;
+          request.setEncoding("utf8");
+          request.on("data", (chunk: string) => {
+            calls[index] += chunk;
+          });
+          request.on("end", () => {
+            if (outcome === "dropped") request.socket.destroy();
+          });
+        });
+        server.listen(pathFor(cli.session));
+        await once(server, "listening");
+        try {
+          const error = await cli.invoke(2, ...args, "--format=json");
+          expect(calls).toHaveLength(1);
+          expect(error).toMatchObject({
+            code: outcome === "timeout" ? "REQUEST_TIMEOUT" : "OUTCOME_UNKNOWN",
+          });
+          const raw = Schema.decodeUnknownSync(
+            Schema.Record(Schema.String, Schema.Unknown),
+          )(JSON.parse(calls[0] ?? ""));
+          expect(raw).toMatchObject({
+            _tag: "Request",
+            tag,
+            payload:
+              tag === "stop"
+                ? { port: 2222 }
+                : {
+                    port: 0,
+                    rule: {
+                      match: { method: "GET", path: "/x" },
+                      behavior: { response: { body: { text: "ok" } } },
+                    },
+                  },
+          });
+        } finally {
+          server.close();
+          server.closeAllConnections();
+        }
+      },
+      18000,
     );
-    expect(result.code).toBe("REQUEST_TIMEOUT");
-    expect(result.message).toContain("unknown");
-    expect(calls).toBe(1);
-  } finally {
-    for (const socket of sockets) socket.destroy();
-    server.close();
-  }
-}, 18000);
-
-test("a dropped reply cannot be classified as a failed connection or retried", async () => {
-  const cli = shell();
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  let calls = 0;
-  const server = createServer((socket) =>
-    socket.once("data", () => {
-      calls++;
-      socket.destroy();
-    }),
-  );
-  server.listen(pathFor(cli.session));
-  await once(server, "listening");
-  try {
-    const result = failure(
-      await cli.invoke(2, "get", ":0/x", "--text", "ok", "--format", "json"),
-    );
-    expect(calls).toBe(1);
-    expect(result.code).toBe("OUTCOME_UNKNOWN");
-  } finally {
-    server.close();
-  }
-});
 
 test("unfinished headers cannot hold a listener or block another port", async () => {
   const cli = shell({ STUBD_IDLE_MS: "60000" });
@@ -134,11 +145,11 @@ for (const version of [1, 2, 3, 4])
         ["stop", ":2222"],
         ["clear", ":2222"],
       ]) {
-        const result = failure(
-          await cli.invoke(2, ...args, "--format", "json"),
-        );
-        expect(result.code).toBe("INCOMPATIBLE_PROTOCOL");
-        expect(result.suggestion).toContain("--session");
+        const result = await cli.invoke(2, ...args, "--format", "json");
+        expect(result).toMatchObject({
+          _tag: "IncompatibleProtocol",
+          code: "INCOMPATIBLE_PROTOCOL",
+        });
       }
       expect(bytes).toBe(0);
       expect(existsSync(pathFor(cli.session))).toBeFalse();

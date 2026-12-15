@@ -25,9 +25,50 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
 
   try {
     await initialize();
-    expect(listedTools(await rpc("tools/list", {})).tools).toEqual(
+    const tools = listedTools(await rpc("tools/list", {})).tools;
+    expect(tools).toStrictEqual(
       listedTools(await cli.invoke(0, "describe")).tools,
     );
+    const required: Record<string, string[]> = {
+      get: ["port", "path", "text"],
+      stub: ["port", "path", "method"],
+      stop: ["port"],
+      list: [],
+      rules: ["port"],
+      requests: ["port"],
+      verify: ["port", "times"],
+      waitFor: ["port"],
+      clear: ["port"],
+      capture: ["port", "enabled"],
+    };
+    const decodeTool = Schema.decodeUnknownSync(
+      Schema.Struct({
+        name: Schema.String,
+        inputSchema: Schema.Struct({
+          required: Schema.optional(Schema.Array(Schema.String)),
+        }),
+        annotations: Schema.Unknown,
+      }),
+    );
+    for (const tool of tools) {
+      const { name, inputSchema, annotations } = decodeTool(tool);
+      const keys = required[name];
+      if (!keys) throw new Error("Unexpected tool " + name);
+      expect([...(inputSchema.required ?? [])].sort()).toEqual(keys.toSorted());
+      const readOnly = [
+        "list",
+        "rules",
+        "requests",
+        "verify",
+        "waitFor",
+      ].includes(name);
+      expect(annotations).toMatchObject({
+        readOnlyHint: readOnly,
+        destructiveHint: !readOnly,
+        idempotentHint: !["get", "stub"].includes(name),
+        openWorldHint: false,
+      });
+    }
     const bad = toolFailure(
       await call("get", { port: 0, path: "/../", text: "bad" }),
     );
