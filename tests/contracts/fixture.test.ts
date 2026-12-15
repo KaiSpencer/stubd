@@ -31,17 +31,49 @@ test("published schema, discovery and strict decoding agree on fixture structure
   expect(await Bun.file("apps/docs/public/schemas/v1.json").json()).toEqual(
     doc,
   );
+  // Editors suggest every property they find in nested schema branches.
+  const routeSchema = Schema.decodeUnknownSync(
+    Schema.Struct({
+      properties: Schema.Struct({
+        routes: Schema.Struct({
+          items: Schema.Struct({
+            properties: Schema.Struct({ response: Schema.Json }),
+          }),
+        }),
+      }),
+    }),
+  )(doc).properties.routes.items;
+  expect(JSON.stringify(routeSchema.properties.response)).not.toContain(
+    '"method"',
+  );
   const ajv = new Ajv2020({ strictTypes: false, strictTuples: false });
   const validate = ajv.compile(doc);
+  for (const example of doc.examples) {
+    expect(validate(example)).toBe(true);
+    expect(Fixture.encode(Fixture.decode(example))).toEqual(example);
+  }
+  for (const name of ["durablehooks", "payment", "registry"]) {
+    const data: unknown = await Bun.file(
+      "evals/" + name + ".stubd.json",
+    ).json();
+    expect(validate(data)).toBe(true);
+    expect(data).toEqual(Fixture.encode(Fixture.decode(data)));
+  }
   const start = ajv.compile(
     tools.find((t) => t.name === "start")?.inputSchema ?? false,
   );
   for (const [input, valid] of [
     [fixture, true],
+    [{ version: 1, routes: [{ ...user, expect: { times: 0 } }] }, true],
     [{ version: 1, routes: [] }, true],
     [{ ...fixture, version: 2 }, false],
     [{ ...fixture, unexpected: true }, false],
     ...[
+      { expect: {} },
+      { expect: { times: -1 } },
+      { expect: { times: 0.5 } },
+      { expect: { times: "2" } },
+      { expect: { times: 1, typo: true } },
       { method: "HEAD" },
       { path: "bad" },
       { method: "TRACE" },
@@ -328,4 +360,19 @@ test("reload preserves the selected template step and records each serving revis
     updated.revision,
     reset.revision,
   ]);
+});
+
+test("expectation changes survive export without restarting sequences", async () => {
+  await using api = await stub({ fixture });
+  const read = () => fetch(api.url + "/users/42").then((r) => r.status);
+  expect(await read()).toBe(200);
+  const changed = { version: 1, routes: [{ ...user, expect: { times: 2 } }] };
+  expect(await api.apply(changed)).toMatchObject({ updated: 1, revision: 2 });
+  expect(await api.apply(changed)).toMatchObject({ unchanged: 1, revision: 2 });
+  expect(await read()).toBe(201);
+  expect((await api.export()).routes[0]?.expect).toEqual({ times: 2 });
+  await api.get(user.path, { status: 202 });
+  expect((await api.export()).routes[0]?.expect).toEqual({ times: 2 });
+  await api.apply(fixture);
+  expect((await api.export()).routes[0]?.expect).toBeUndefined();
 });

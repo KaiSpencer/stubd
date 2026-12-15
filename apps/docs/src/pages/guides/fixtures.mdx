@@ -15,6 +15,7 @@ Save a mock alongside your tests so your team and coding agents can run the same
     },
     {
       "name": "order",
+      "expect": { "times": 2 },
       "method": "POST",
       "path": "/orders",
       "response": {
@@ -50,10 +51,59 @@ Watch runs in the foreground. Saving replaces the complete route set in one oper
 ## Run a test command in CI
 
 ```sh
-npx stubd run shop.stubd.json --env SHOP_URL -- npm test
+npx stubd run shop.stubd.json --strict --env SHOP_URL -- npm test
 ```
 
-Each invocation starts an isolated loopback listener and sets `STUBD_URL` and `STUBD_PORT` in the child. Here `SHOP_URL` also receives the origin. Configure your application to read it. Arguments after the separator go directly to the executable. The runner inherits terminal streams, returns the child's exit code and closes the listener when the command ends. This listener belongs to the runner and stays outside daemon sessions.
+Each invocation starts an isolated loopback listener and sets `STUBD_URL` and `STUBD_PORT` in the child. Here `SHOP_URL` also receives the origin. Configure your application to read it. Arguments after the separator go directly to the executable. The runner inherits terminal streams and closes the listener when the command ends. This listener belongs to the runner and stays outside daemon sessions.
+
+### Check the requests your command made
+
+The example expects exactly two requests to win the `order` route. If the client gives up after the 503 but exits successfully, the run exits 2 and prints the following to stderr.
+
+```text
+stubd: FAIL POST order: expected 2, received 1 (last response 503)
+stubd: PASS unmatched requests: expected 0, received 0
+```
+
+- Set `expect.times` to a nonnegative integer. Use zero to forbid a call. Omit `expect` to leave a route unrestricted.
+- Only the winning route counts. A fallback on the same path cannot satisfy a more specific route. A configured 404 still counts as matched.
+- Add `--strict` to fail on any unmatched request. It works independently of route expectations. Use a positive count to catch a client that never contacted the mock.
+- Counts span the whole run, even beyond the 100-request history limit. Wait for background work before the child exits. Assert the application result in the child.
+- In text mode, checks print to stderr and leave child stdout alone. A nonzero child exit code takes precedence. Only `stubd run` automatically checks fixture expectations. Other fixture operations preserve them for export.
+
+If a route falls short, stubd can show why it rejected a request for the same method and path. It checks up to five candidates per request and skips requests that satisfied another route’s expected count. For example, `Header mismatch: x-attempt` identifies the field without printing its value. This is a clue, not proof that the request was intended for this route.
+
+### Collect a report in CI
+
+```sh
+npx stubd run shop.stubd.json --strict --format json --env SHOP_URL -- npm test > report.json
+npx stubd describe run
+```
+
+With `--format json`, both child streams go to stderr. Stdout contains a single `RunReport` after the command exits. Setup failures use the usual CLI error format. Use `describe run` for the report schema.
+
+```json
+{
+  "_tag": "RunReport",
+  "childExitCode": 0,
+  "exitCode": 2,
+  "checks": [
+    {
+      "_tag": "Route",
+      "index": 1,
+      "name": "order",
+      "method": "POST",
+      "expected": 2,
+      "actual": 1,
+      "passed": false,
+      "lastStatus": 503
+    },
+    { "_tag": "Unmatched", "expected": 0, "actual": 0, "passed": true }
+  ]
+}
+```
+
+Route indexes start at zero. A failed check can include a `mismatch` reason. Reports omit actual request paths, bodies and header values. Child logs may contain sensitive information.
 
 ## Save and edit definitions
 
@@ -73,11 +123,11 @@ Apply replaces all rules by default. Merge updates matching rules, appends new o
 
 ## File reference
 
-Use version 1 and a `routes` array. The top-level `name` and `$schema` are optional. Listener settings stay outside the file. Each route takes a method, path and response. Optional fields are `name`, `priority`, `match` and `template`. Give routes distinct names of up to 80 letters, digits, underscores or hyphens.
+Use version 1 and a `routes` array. The top-level `name` and `$schema` are optional. Listener settings stay outside the file. Each route takes a method, path and response. Optional fields are `expect`, `name`, `priority`, `match` and `template`. Give routes distinct names of up to 80 letters, digits, underscores or hyphens.
 
 Use `match.query`, `match.headers`, `match.json` or `match.jsonExact` for [conditions](/concepts/rules). The response accepts `text`, `json`, `status`, `headers`, `delayMs` and a nonempty `next` array of additional steps. The last step repeats. Duplicate normalized matchers are invalid even if parameter names differ. Later routes win otherwise equal ties on replacement. An empty array clears the rules.
 
-The [editor schema](https://stubd.vercel.app/schemas/v1.json) is also available offline as `stubd/schema.json` and through `stubd describe fixture`. Run `stubd validate` for semantic checks such as duplicate matchers and template references. Files are limited to 1 MiB and 1,000 routes.
+Add the `$schema` field shown above for field descriptions, completion suggestions and examples. For an offline npm project with fixtures at the repository root, use `"$schema": "./node_modules/stubd/schema.json"`. The [editor schema](https://stubd.vercel.app/schemas/v1.json) is also available offline as `stubd/schema.json` and through `stubd describe fixture`. Run `stubd validate` for semantic checks such as duplicate matchers and template references. Files are limited to 1 MiB and 1,000 routes.
 
 ## Dynamic responses
 

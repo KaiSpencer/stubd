@@ -56,10 +56,31 @@ export const RequestHeaders = S.Record(S.String, HeaderValue).check(
   ),
 );
 export const Conditions = S.Struct({
-  query: S.optionalKey(Query),
-  headers: S.optionalKey(RequestHeaders),
-  json: S.optionalKey(S.Json),
-  jsonExact: S.optionalKey(S.Json),
+  query: S.optionalKey(
+    Query.annotate({
+      description: "Required query values. Use an array for repeated keys.",
+      examples: [{ page: "2" }],
+    }),
+  ),
+  headers: S.optionalKey(
+    RequestHeaders.annotate({
+      description: "Required headers. Names are case-insensitive.",
+      examples: [{ "x-attempt": "1" }],
+    }),
+  ),
+  json: S.optionalKey(
+    S.Json.annotate({
+      description:
+        "Match these JSON fields. Extra object fields are allowed. Arrays must match exactly.",
+      examples: [{ amount: 5 }],
+    }),
+  ),
+  jsonExact: S.optionalKey(
+    S.Json.annotate({
+      description: "Match the whole JSON body with no extra fields.",
+      examples: [{ amount: 5 }],
+    }),
+  ),
 });
 export type Conditions = typeof Conditions.Type;
 export const validConditions = S.makeFilter(

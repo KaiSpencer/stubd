@@ -87,15 +87,17 @@ Try the [Claude Code permissions test](https://stubd.vercel.app/recipes/claude-c
 
 ## Reuse a mock API
 
-Save this as `shop.stubd.json` and point your client at `SHOP_URL`.
+Save this as `shop.stubd.json` and point your client at `SHOP_URL`. The schema provides editor suggestions.
 
 ```json
 {
+  "$schema": "https://stubd.vercel.app/schemas/v1.json",
   "version": 1,
   "routes": [
     {
       "method": "GET",
       "path": "/products/:id",
+      "expect": { "times": 1 },
       "response": { "json": { "id": "{{params.id}}", "available": true } }
     }
   ]
@@ -104,10 +106,10 @@ Save this as `shop.stubd.json` and point your client at `SHOP_URL`.
 
 ```sh
 npx stubd validate shop.stubd.json
-npx stubd run shop.stubd.json --env SHOP_URL -- npm test
+npx stubd run shop.stubd.json --strict --env SHOP_URL -- npm test
 ```
 
-Each run gets a free port and closes the mock when the command exits. For live editing use `npx stubd start shop.stubd.json --watch`. See [fixtures and templates](https://stubd.vercel.app/guides/fixtures) for export, reload and SDK examples.
+This run requires exactly one request to the product route. `--strict` also fails the run on unmatched requests. Add `--format json` before the separator for a CI report on stdout with child logs on stderr. Each run gets a free port and closes the mock when the command exits. For live editing use `npx stubd start shop.stubd.json --watch`. See [fixtures and templates](https://stubd.vercel.app/guides/fixtures) for export, reload and SDK examples.
 
 ## In tests
 

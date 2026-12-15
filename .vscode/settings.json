@@ -1,4 +1,10 @@
 {
+  "json.schemas": [
+    {
+      "fileMatch": ["*.stubd.json"],
+      "url": "./apps/docs/public/schemas/v1.json"
+    }
+  ],
   "js/ts.tsdk.path": "./node_modules/typescript/bin",
   "js/ts.tsdk.additionalLocations": ["./node_modules/typescript/bin"],
   "js/ts.tsdk.promptToUseWorkspaceVersion": true

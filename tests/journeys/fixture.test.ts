@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, renameSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { Schema } from "effect";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { Started } from "../../packages/core/src";
 import { toolSuccess } from "../e2e/Protocol";
 import { closed } from "../contracts/http";
@@ -182,3 +183,226 @@ test("interrupting run closes the temporary HTTP listener and terminates the chi
     await child.exited;
   }
 }, 19000);
+
+test("run checks winning routes, reports all failures privately and preserves child failures", async () => {
+  using dir = workspace();
+  const cli = shell();
+  const route = { method: "POST", path: "/orders", response: { status: 404 } };
+  await Bun.write(
+    dir.file,
+    JSON.stringify({
+      version: 1,
+      routes: [
+        { ...route, expect: { times: 0 } },
+        {
+          ...route,
+          name: "create",
+          priority: 1,
+          match: { json: { id: 42 } },
+          response: { status: 503, next: [{ status: 201 }] },
+          expect: { times: 2 },
+        },
+      ],
+    }),
+  );
+  const run = (body: string, ...flags: string[]) =>
+    cli.run(
+      "run",
+      dir.file,
+      ...flags,
+      "--",
+      "node",
+      "--input-type=module",
+      "-e",
+      `
+    const url=process.env.STUBD_URL;
+    console.log(url);
+    const post=(id)=>fetch(url+"/orders",{method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({id})});
+    ${body}`,
+    );
+  const pass = await run(
+    "if((await post(42)).status!==503||(await post(42)).status!==201)throw Error()",
+    "--strict",
+  );
+  expect(pass.status, pass.err).toBe(0);
+  expect(pass.err).toContain("PASS POST create: expected 2, received 2");
+  await closed(pass.out.trim());
+  const fail = await run(
+    'await post(42); await post("private"); await fetch(url+"/private")',
+    "--strict",
+  );
+  expect(fail.status, fail.err).toBe(2);
+  expect(fail.err).toContain("FAIL POST routes[0]: expected 0, received 1");
+  expect(fail.err).toContain(
+    "FAIL POST create: expected 2, received 1 (last response 503)",
+  );
+  expect(fail.err).toContain("FAIL unmatched requests: expected 0, received 1");
+  expect(fail.err).toContain("Last rejected candidate: JSON mismatch: $.id");
+  expect(fail.err).toContain(
+    "Last unmatched request: No rule for this method and path",
+  );
+  expect(fail.err).not.toContain("private");
+  await closed(fail.out.trim());
+  expect((await run("")).status).toBe(2);
+  expect((await run("process.exitCode=7")).status).toBe(7);
+}, 15000);
+
+test("run keeps counts after eviction and strict checks even without expectations", async () => {
+  using dir = workspace();
+  const cli = shell();
+  const run = (body: string, ...flags: string[]) =>
+    cli.run(
+      "run",
+      dir.file,
+      ...flags,
+      "--",
+      "node",
+      "--input-type=module",
+      "-e",
+      `
+    const url=process.env.STUBD_URL;
+    await fetch(url+"/not/matched");
+    ${body}`,
+    );
+  await Bun.write(dir.file, JSON.stringify(fixture("ok")));
+  expect((await run("")).status).toBe(0);
+  expect((await run("", "--strict")).status).toBe(2);
+  const route = fixture("ok").routes[0];
+  await Bun.write(
+    dir.file,
+    JSON.stringify({
+      version: 1,
+      routes: [{ ...route, expect: { times: 101 } }],
+    }),
+  );
+  const result = await run(
+    'for(let i=0;i<101;i++)await (await fetch(url+"/item")).text()',
+    "--strict",
+  );
+  expect(result.status, result.err).toBe(2);
+  expect(result.err).toContain("PASS GET user: expected 101, received 101");
+  expect(result.err).toContain(
+    "FAIL unmatched requests: expected 0, received 1",
+  );
+}, 15000);
+
+test("run emits one JSON report, separates child output and explains header mismatches without values", async () => {
+  using dir = workspace();
+  const cli = shell();
+  await Bun.write(
+    dir.file,
+    JSON.stringify({
+      version: 1,
+      routes: [
+        {
+          method: "GET",
+          path: "/items/:id",
+          name: "lookup",
+          match: { headers: { "X-Attempt": "configured-private" } },
+          expect: { times: 1 },
+          response: { status: 204 },
+        },
+      ],
+    }),
+  );
+  const run = (value: string, code: number) =>
+    cli.run(
+      "run",
+      dir.file,
+      "--strict",
+      "--format=json",
+      "--",
+      "node",
+      "--input-type=module",
+      "-e",
+      `
+    console.log("child stdout");
+    console.error("child stderr");
+    await fetch(process.env.STUBD_URL+"/items/private?token=private",{headers:{"X-Attempt":process.argv[1]}});
+    process.exitCode=${code}`,
+      value,
+    );
+  const fail = await run("private", 0);
+  expect(fail.status, fail.err).toBe(2);
+  expect(fail.err).toContain("child stdout");
+  expect(fail.err).toContain("child stderr");
+  expect(fail.out).not.toContain("private");
+  const schema = await cli.invoke(0, "describe", "run");
+  const validate = new Ajv2020().compile(
+    Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(
+      schema,
+    ),
+  );
+  expect(validate(JSON.parse(fail.out))).toBe(true);
+  expect(JSON.parse(fail.out)).toEqual({
+    _tag: "RunReport",
+    childExitCode: 0,
+    exitCode: 2,
+    checks: [
+      {
+        _tag: "Route",
+        index: 0,
+        method: "GET",
+        name: "lookup",
+        expected: 1,
+        actual: 0,
+        passed: false,
+        mismatch: "Header mismatch: x-attempt",
+      },
+      {
+        _tag: "Unmatched",
+        expected: 0,
+        actual: 1,
+        passed: false,
+        lastStatus: 404,
+        mismatch: "r1 Header mismatch: x-attempt",
+      },
+    ],
+  });
+  const pass = await run("configured-private", 0);
+  expect(pass.status, pass.err).toBe(0);
+  expect(JSON.parse(pass.out)).toMatchObject({
+    exitCode: 0,
+    checks: [
+      { passed: true, actual: 1, lastStatus: 204 },
+      { passed: true, actual: 0 },
+    ],
+  });
+  const child = await run("private", 7);
+  expect(child.status, child.err).toBe(7);
+  expect(JSON.parse(child.out)).toMatchObject({
+    childExitCode: 7,
+    exitCode: 7,
+  });
+}, 15000);
+
+test("a valid initial attempt is not reported as a malformed retry", async () => {
+  using dir = workspace();
+  await Bun.write(
+    dir.file,
+    JSON.stringify({
+      version: 1,
+      routes: ["initial", "retry"].map((name, index) => ({
+        method: "POST",
+        path: "/handler",
+        name,
+        match: { headers: { "x-attempt": String(index + 1) } },
+        expect: { times: 1 },
+        response: { status: index ? 204 : 503 },
+      })),
+    }),
+  );
+  const result = await shell().run(
+    "run",
+    dir.file,
+    "--strict",
+    "--",
+    "node",
+    "--input-type=module",
+    "-e",
+    'await fetch(process.env.STUBD_URL+"/handler",{method:"POST",headers:{"x-attempt":"1"}})',
+  );
+  expect(result.status, result.err).toBe(2);
+  expect(result.err).toContain("FAIL POST retry: expected 1, received 0");
+  expect(result.err).not.toContain("Header mismatch");
+});

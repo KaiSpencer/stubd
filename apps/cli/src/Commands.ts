@@ -1,5 +1,6 @@
+import { RunReport } from "./RunReport";
 import * as Files from "./FixtureFile";
-import { Console, FileSystem, Option, Effect } from "effect";
+import { Console, FileSystem, Option, Effect, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import {
   jsonSchema,
@@ -215,16 +216,26 @@ export const root = (
       ).pipe(Command.withDescription(Operations.definitions.reset.description)),
       Command.make(
         "run",
-        { file, env: Flag.String("env").pipe(Flag.withDefault("STUBD_URL")) },
+        {
+          file,
+          format,
+          strict: Flag.Boolean("strict").pipe(
+            Flag.withDefault(false),
+            Flag.withDescription("Fail on unmatched requests."),
+          ),
+          env: Flag.String("env").pipe(Flag.withDefault("STUBD_URL")),
+        },
         (o) =>
-          Effect.scoped(Files.runChild(o.file, o.env, childArgs)).pipe(
+          Effect.scoped(
+            Files.runChild(o.file, o.env, childArgs, o.strict, o.format),
+          ).pipe(
             Effect.map((code) => {
               setExitCode(Number(code));
             }),
           ),
       ).pipe(
         Command.withDescription(
-          "Run a command with a temporary fixture. Pass -- followed by the command and arguments.",
+          "Run a command and check fixture expectations. With --format json, stdout contains only the report and child output goes to stderr. Pass -- followed by the command and arguments.",
         ),
       ),
 
@@ -265,7 +276,9 @@ export const root = (
             ? printJson(
                 topic.value === "fixture"
                   ? jsonSchema()
-                  : (tools.find((t) => t.name === topic.value) ?? {}),
+                  : topic.value === "run"
+                    ? Schema.toJsonSchemaDocument(RunReport).schema
+                    : (tools.find((t) => t.name === topic.value) ?? {}),
               )
             : printJson({
                 version,
@@ -275,6 +288,9 @@ export const root = (
                   run: [
                     "run",
                     "api.stubd.json",
+                    "--strict",
+                    "--format",
+                    "json",
                     "--env",
                     "API_URL",
                     "--",
