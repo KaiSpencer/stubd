@@ -1,59 +1,75 @@
 # stubd
 
-**The other side of curl.**
+**API mocking built from the ground up for agentic workflows.**
 
-Create a local HTTP mock server in one command. Simulate failures and verify what your app sent.
-
-Return a rate limit on the first request and a successful response on the next.
-Change responses from your terminal, in tests or through a coding agent.
+Coding agents can simulate rate limits and outages, then verify how your app recovers.
 
 [Documentation](https://stubd.vercel.app/) · [Quickstart](https://stubd.vercel.app/quickstart) · [Agent setup](https://stubd.vercel.app/guides/agents)
 
-## Mock an endpoint
+## Give your agent a mock API
 
-Use Node.js on macOS or Linux (tested on Node 26). Run the commands below
-with `npx`, or install once with `npm install -g stubd` and use `stubd` directly.
-
-```sh
-npx stubd get :2222/stock --text available
-curl http://127.0.0.1:2222/stock  # available
-
-npx stubd get :2222/stock --text sold-out
-curl http://127.0.0.1:2222/stock  # sold-out
-
-npx stubd requests :2222
-npx stubd verify :2222/stock --method GET --times 2
-npx stubd stop :2222
-```
-
-Mock [seven HTTP methods](https://stubd.vercel.app/reference/cli) with JSON,
-text or empty responses, custom status codes and headers. [Match requests](https://stubd.vercel.app/guides/matching)
-by method, path parameters, query, headers or JSON body on `127.0.0.1`. Unmatched requests return 404.
-
-## Test retries
-
-```sh
-npx stubd get :0/stock --status 503 --then '{"text":"available","delayMs":50}' --ttl-ms 60000 --format json
-```
-
-Point the client at the returned URL. The first GET fails, then each GET returns
-`available` after a 50 ms delay. The listener expires after a minute.
-See the [complete retry check](https://stubd.vercel.app/recipes/codex) for verification and cleanup.
-
-## Connect a coding agent
-
-Give Claude Code or Codex the [mock-http-api skill](https://github.com/stubd/stubd/tree/main/plugins/stubd/skills/mock-http-api) to run a local test with the CLI.
+Install the [mock-http-api skill](https://github.com/stubd/stubd/tree/main/plugins/stubd/skills/mock-http-api) with Node.js and npm on macOS or Linux.
 
 ```sh
 npx skills add stubd/stubd --skill mock-http-api
 ```
 
-> Make the inventory API return 503 once and then recover. Run the real client, verify it retried once and stop the mock.
+Start a fresh session in Codex or Claude Code and try this prompt.
 
-See the [Codex retry recipe](https://stubd.vercel.app/recipes/codex), [Claude Code permissions test](https://stubd.vercel.app/recipes/claude-code) or [Playwright example](https://stubd.vercel.app/recipes/playwright).
+> Make the inventory API return 429 with `Retry-After: 1`, then return
+> `{"available":true}`. Run our client against the mock. If it fails, fix it
+> and rerun the same scenario. Verify that the client retries exactly once
+> and reports the item as available. Stop the mock when you're done.
 
-Follow the [Codex, Claude Code or Cursor setup guide](https://stubd.vercel.app/guides/agents).
-For clients that use `mcpServers`, add this configuration.
+![Codex runs a sample inventory client that fails on HTTP 429, adds a retry, then confirms the item is available and stubd recorded two requests.](assets/retry.gif)
+
+Your agent needs shell access and a way to point the client at a local URL.
+The client runs its real HTTP code. stubd records what it sent.
+
+## What can you test?
+
+| Simulate | Ask your agent to check |
+| --- | --- |
+| Rate limit (429) | Does the client wait for `Retry-After` before retrying? |
+| Outage (503) | Does the client recover when the API comes back? |
+| Slow response | Does the app show cached data when the request times out? |
+| Expired token (401) | Does the client refresh its token and retry only once? |
+| Strict request matching | Does the client send the expected headers and JSON body? |
+| An API still in development | Can the UI handle both empty and populated results? |
+
+## Under the hood
+
+Run the same scenario from your terminal. The first request gets a rate limit.
+Every subsequent request gets the stock response.
+
+```sh
+npx stubd get :2222/stock --status 429 --header 'Retry-After: 1' \
+  --then '{"json":{"available":true}}'
+```
+
+Point your client's base URL at `http://127.0.0.1:2222` and run one stock lookup.
+Check that it reports the item as available, then verify the retry.
+
+```sh
+npx stubd requests :2222
+npx stubd verify :2222/stock --method GET --times 2
+npx stubd stop :2222
+```
+
+Two requests confirm a single retry. To check the delay, compare the request timestamps.
+See the [retry walkthrough](https://stubd.vercel.app/recipes/codex) for a script with automatic cleanup.
+
+## Built for agents
+
+- **Discover commands.** `npx stubd describe` exposes commands and schemas. Use `--format json` for machine-readable CLI results.
+- **Run in parallel.** Use `:0` to allocate a free port and set `STUBD_SESSION` to isolate each run.
+- **Diagnose failures.** [Match requests](https://stubd.vercel.app/guides/matching) by method, path, query, headers or JSON body. Unmatched requests return 404. Inspect them with `npx stubd requests :2222 --matched false`.
+- **Clean up interrupted runs.** Add `--ttl-ms 60000` when creating a server to expire it after a minute.
+
+## Connect your agent
+
+Follow the [setup guide for Codex, Claude Code or Cursor](https://stubd.vercel.app/guides/agents) to install a plugin or connect over MCP.
+For clients that use `mcpServers`, add this configuration and restart the client.
 
 ```json
 {
@@ -66,10 +82,8 @@ For clients that use `mcpServers`, add this configuration.
 }
 ```
 
-Restart the client and ask your agent to mock `GET /stock` on a free port,
-verify the response and stop the server. Verification needs a shell or an
-HTTP tool that can reach the local server. Agents with shell access can also
-use `npx stubd describe` to discover commands and schemas.
+The agent still needs a way to run your client against the local server.
+Try the [Claude Code permissions test](https://stubd.vercel.app/recipes/claude-code) or [Playwright example](https://stubd.vercel.app/recipes/playwright).
 
 ## In tests
 
