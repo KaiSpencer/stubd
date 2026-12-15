@@ -42,13 +42,15 @@ for (const [directory, dependencies] of Object.entries(layers)) {
         }
         if (
           directory === "apps/cli" &&
-          (file === "main.ts" || file === "Mcp.ts")
+          (file === "Commands.ts" || file === "Mcp.ts")
         ) {
           expect(
             ts
               .scanImports(source.replace(/^#!.*\n/, ""))
               .map((entry) => entry.path),
           ).toContain("./Operations");
+        }
+        if (directory === "apps/cli" && file !== "Operations.ts") {
           expect(source, file).not.toMatch(/\bdecode(?:Get|Stub|Stop)\b/);
         }
       }

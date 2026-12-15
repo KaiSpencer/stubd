@@ -381,3 +381,70 @@ test("ephemeral CLI listener expires after its registering process exits", async
     await cli.stop(route.port);
   }
 }, 20000);
+
+test("CLI help and validation use distinct output channels", async () => {
+  const { run } = shell();
+  const help = await run("get", "--help");
+  expect(help).toMatchObject({ status: 0, err: "" });
+  expect(help.out).toContain("stubd get");
+  expect(help.out).toContain("--match-json-exact");
+  expect(help.out).toContain("--then");
+  expect(await run("get", "--help", "--format=json")).toEqual({
+    status: 0,
+    out: "",
+    err: "",
+  });
+  expect(await run("get", ":0")).toEqual({
+    status: 2,
+    out: "",
+    err: "Specify --text, --json or --status for an empty response. Run stubd --help\n",
+  });
+});
+
+test("CLI reports conflicting filters and malformed sequences without values", async () => {
+  const { invoke } = shell();
+  for (const [field, ...args] of [
+    [
+      "matched",
+      "requests",
+      ":2222",
+      "--matched",
+      "true",
+      "--unmatched",
+      "--query",
+      "q=private",
+    ],
+    ["next", "get", ":0", "--status", "503", "--then", "{private"],
+  ] as const) {
+    const result = await invoke(2, ...args, "--format=json");
+    expect(result).toMatchObject({
+      code: "INVALID_TARGET",
+      issues: [{ path: [field] }],
+    });
+    expect(JSON.stringify(result)).not.toContain("private");
+  }
+});
+
+test("CLI text output identifies the listener across commands", async () => {
+  const cli = shell({ STUBD_IDLE_MS: "60000" });
+  await using _daemon = await ownDaemon(cli);
+  const { url, port } = await cli.get(0, "/hello", "hello");
+  const address = ":" + port;
+  expect(await cli.run("get", address + "/hello", "--text", "updated")).toEqual(
+    {
+      status: 0,
+      out: "updated " + url + "\n",
+      err: "",
+    },
+  );
+  expect(await cli.run("list")).toEqual({
+    status: 0,
+    out: address + "\n",
+    err: "",
+  });
+  expect(await cli.run("stop", address)).toEqual({
+    status: 0,
+    out: "stopped " + address + "\n",
+    err: "",
+  });
+}, 15000);
