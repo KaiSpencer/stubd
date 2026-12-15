@@ -21,8 +21,8 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
 - `bun run build:local` creates one AOT executable at `dist/stubd` and the publishable
   `dist/stubd.tgz`. Bun also generates experimental AOT source next to declarations
   in dist/decl. Only the declarations go into the package alongside built JS.
-- `bun run bench` measures a local SDK first response, 1,000 verified requests
-  at concurrency ten, cleanup and process RSS. No performance threshold is set.
+- `bun run bench` prints smoke benchmark JSON. Use `bun run bench --full`
+  for the nightly workload. See [benchmark methodology](benchmarks/README.md).
 
 ## Lint and editor checks
 
@@ -56,7 +56,7 @@ on the PR branch.
 | PR | Format, lint, type check, source tests and packaged journeys for code changes |
 | Merge group | Type check, source tests and packaged journeys for the combined code |
 | Main push | Check for pending changesets and a package version bump |
-| Nightly maintenance | Dependency audit, HTTP benchmark, full verification on Node 24 and the latest Bun canary separately |
+| Nightly maintenance | Dependency audit, full benchmark comparison, full verification on Node 24 and the latest Bun canary separately |
 | Manual Verify | All PR checks, including workflow validation and dependency audit |
 
 The selector in `.github/scripts/plan.sh` compares the PR merge against its
