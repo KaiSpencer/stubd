@@ -30,6 +30,7 @@ export class BodyUnavailable extends S.TaggedError<BodyUnavailable>()(
     reason: S.Literals(["unsupported", "too-large", "timeout", "unavailable"]),
   },
 ) {}
+export const maxExplanations = 5;
 export type Trace = { ruleId?: string; explanations: string[] };
 export type Resolve = (
   request: RequestView,
@@ -87,7 +88,7 @@ export const make = Effect.gen(function* () {
         const response = entry.steps.reserve();
         return Object.freeze(Decision.cases.Respond.make({ response }));
       }
-      if (trace && trace.explanations.length < 5)
+      if (trace && trace.explanations.length < maxExplanations)
         trace.explanations.push(entry.ruleId + " " + issue);
     }
     if (trace && !entries.length)

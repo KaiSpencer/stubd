@@ -23,8 +23,7 @@ import {
   Wait,
   WaitTimeout,
 } from "@stubd/core";
-
-const capacity = 100;
+import { defaultWaitTimeoutMs, historyCapacity } from "./Limits";
 
 type Row = Omit<RecordedRequest, "id" | "timestamp">;
 const relevant = (filter: typeof Filter.Type, r: Row) =>
@@ -83,7 +82,7 @@ export const makeHistory = Effect.gen(function* () {
     const append = Effect.fnUntraced(function* (data: Row, live?: Evidence) {
       if (closed || generation !== epoch) return;
       const request = Object.freeze({ ...data, id: ++sequence, timestamp });
-      if (entries.length === capacity) {
+      if (entries.length === historyCapacity) {
         entries.shift();
         dropped++;
       }
@@ -141,7 +140,7 @@ export const makeHistory = Effect.gen(function* () {
     const filter = yield* Schema.decodeUnknownEffect(Wait)(input, strict).pipe(
       Effect.mapError(invalid),
     );
-    const timeoutMs = filter.timeoutMs ?? 5000;
+    const timeoutMs = filter.timeoutMs ?? defaultWaitTimeoutMs;
     const compiled = compileFilter(filter);
     const waiter = yield* Deferred.make<RecordedRequest, ServerClosed>();
     const request = yield* Effect.acquireUseRelease(
