@@ -151,7 +151,7 @@ npx stubd stop :3001
 npx stubd run shop.stubd.json --strict --env SHOP_URL -- npm test
 ```
 
-`run` checks each route's optional `expect.times` after the command finishes. Add `--strict` to require zero unmatched requests. A failed check turns exit 0 into exit 2. Other child exit codes pass through. Use `--format json` for a single report on stdout with child output on stderr. Inspect its schema with `stubd describe run`. See [fixture checks](/guides/fixtures#check-the-requests-your-command-made).
+`run` checks each route's optional `expect.times` and `expect.minIntervalMs` after the command finishes. Add `--strict` to require zero unmatched requests. A failed check turns exit 0 into exit 2. Other child exit codes pass through. Use `--format json` for a single report on stdout with child output on stderr. Inspect its schema with `stubd describe run`. See [fixture checks](/guides/fixtures#check-the-requests-your-command-made).
 
 Use `--template` to opt into interpolation on single-route commands.
 

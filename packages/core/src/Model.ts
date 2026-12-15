@@ -178,7 +178,7 @@ export type RequestFilter = Omit<typeof Filter.Type, "path"> & {
 };
 export const Verify = S.Struct({
   ...Filter.fields,
-  ...Expectation.fields,
+  times: Expectation.fields.times,
 }).check(validConditions);
 export const Wait = S.Struct({
   ...Filter.fields,

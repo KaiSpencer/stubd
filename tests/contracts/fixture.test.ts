@@ -1,7 +1,7 @@
 import { rejects } from "node:assert/strict";
 import { expect, test } from "bun:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   Fixture,
@@ -14,6 +14,7 @@ import { Stubd } from "stubd/effect";
 import { testEffect } from "./effect";
 import * as Engine from "../../packages/core/src/Engine";
 import { Path, exactRule, strict } from "../../packages/core/src";
+import { counters, renderReport } from "../../apps/cli/src/RunReport";
 import { tools } from "../../apps/cli/src/Mcp";
 
 const user = {
@@ -64,12 +65,22 @@ test("published schema, discovery and strict decoding agree on fixture structure
   );
   for (const [input, valid] of [
     [fixture, true],
+    [
+      {
+        version: 1,
+        routes: [{ ...user, expect: { times: 2, minIntervalMs: 1 } }],
+      },
+      true,
+    ],
     [{ version: 1, routes: [{ ...user, expect: { times: 0 } }] }, true],
     [{ version: 1, routes: [] }, true],
     [{ ...fixture, version: 2 }, false],
     [{ ...fixture, unexpected: true }, false],
     ...[
       { expect: {} },
+      { expect: { times: 1, minIntervalMs: 100 } },
+      { expect: { times: 2, minIntervalMs: 0 } },
+      { expect: { times: 2, minIntervalMs: 1.5 } },
       { expect: { times: -1 } },
       { expect: { times: 0.5 } },
       { expect: { times: "2" } },
@@ -366,13 +377,71 @@ test("expectation changes survive export without restarting sequences", async ()
   await using api = await stub({ fixture });
   const read = () => fetch(api.url + "/users/42").then((r) => r.status);
   expect(await read()).toBe(200);
-  const changed = { version: 1, routes: [{ ...user, expect: { times: 2 } }] };
+  const changed = {
+    version: 1,
+    routes: [{ ...user, expect: { times: 2, minIntervalMs: 100 } }],
+  };
   expect(await api.apply(changed)).toMatchObject({ updated: 1, revision: 2 });
   expect(await api.apply(changed)).toMatchObject({ unchanged: 1, revision: 2 });
   expect(await read()).toBe(201);
-  expect((await api.export()).routes[0]?.expect).toEqual({ times: 2 });
+  expect((await api.export()).routes[0]?.expect).toEqual({
+    times: 2,
+    minIntervalMs: 100,
+  });
   await api.get(user.path, { status: 202 });
-  expect((await api.export()).routes[0]?.expect).toEqual({ times: 2 });
+  expect((await api.export()).routes[0]?.expect).toEqual({
+    times: 2,
+    minIntervalMs: 100,
+  });
   await api.apply(fixture);
   expect((await api.export()).routes[0]?.expect).toBeUndefined();
 });
+
+testEffect(
+  "run checks the shortest interval per winning route, including the exact boundary",
+  TestClock.layer(),
+  Effect.gen(function* () {
+    const checks = counters(
+      Fixture.decode({
+        version: 1,
+        routes: [
+          { ...user, expect: { times: 3, minIntervalMs: 100 } },
+          {
+            ...user,
+            name: "other",
+            path: "/other/:id",
+            expect: { times: 2, minIntervalMs: 100 },
+          },
+        ],
+      }),
+      false,
+      yield* Clock.Clock,
+    );
+    checks.register(0, "r1");
+    checks.register(1, "r2");
+    const hit = (ruleId: string) =>
+      checks.observe({ ruleId, explanations: [] }, 200);
+    hit("r1");
+    expect(renderReport(checks.report(0))).toContain("fewer than two matches");
+    yield* TestClock.adjust(50);
+    hit("r2");
+    yield* TestClock.adjust(49);
+    hit("r1");
+    yield* TestClock.adjust(51);
+    hit("r2");
+    yield* TestClock.adjust(100);
+    hit("r1");
+    const report = checks.report(0);
+    expect(report).toMatchObject({
+      exitCode: 2,
+      checks: [
+        { actual: 3, passed: false, shortestIntervalMs: 99 },
+        { actual: 2, passed: true, shortestIntervalMs: 100 },
+      ],
+    });
+    expect(renderReport(report)).toContain(
+      "Minimum interval: 100 ms, shortest observed: 99 ms",
+    );
+    expect(JSON.stringify(report)).not.toContain("previousNanos");
+  }),
+);

@@ -1,5 +1,5 @@
 import type { Trace } from "@stubd/core/engine";
-import { Schema } from "effect";
+import { type Clock, Schema } from "effect";
 import { Method, type FixtureData } from "@stubd/core";
 
 const count = {
@@ -13,6 +13,8 @@ const Route = Schema.TaggedStruct("Route", {
   index: Schema.Int,
   name: Schema.optionalKey(Schema.String),
   method: Method,
+  minIntervalMs: Schema.optionalKey(Schema.Int),
+  shortestIntervalMs: Schema.optionalKey(Schema.Int),
   ...count,
 });
 const Unmatched = Schema.TaggedStruct("Unmatched", count);
@@ -26,7 +28,11 @@ export type RunReport = typeof RunReport.Type;
 type Counter = { actual: number; lastStatus?: number; mismatch?: string };
 
 // Keep evidence per checked rule, independent of request history eviction.
-export function counters(fixture: FixtureData, strict: boolean) {
+export function counters(
+  fixture: FixtureData,
+  strict: boolean,
+  clock: Clock.Clock,
+) {
   const routes = new Map<
     string,
     Counter & {
@@ -34,6 +40,9 @@ export function counters(fixture: FixtureData, strict: boolean) {
       method: Method;
       name?: string;
       expected: number;
+      minIntervalMs?: number;
+      shortestIntervalMs?: number;
+      previousNanos?: bigint;
     }
   >();
   const misses: Counter = { actual: 0 };
@@ -41,6 +50,17 @@ export function counters(fixture: FixtureData, strict: boolean) {
     const winner =
       trace.ruleId === undefined ? undefined : routes.get(trace.ruleId);
     if (winner) {
+      if (winner.minIntervalMs !== undefined) {
+        const now = clock.currentTimeNanosUnsafe();
+        if (winner.previousNanos !== undefined) {
+          const gap = Number((now - winner.previousNanos) / 1_000_000n);
+          winner.shortestIntervalMs = Math.min(
+            winner.shortestIntervalMs ?? gap,
+            gap,
+          );
+        }
+        winner.previousNanos = now;
+      }
       winner.actual++;
       winner.lastStatus = status;
       // An expected first attempt is not evidence of a malformed retry.
@@ -63,16 +83,26 @@ export function counters(fixture: FixtureData, strict: boolean) {
       method: route.method,
       ...(route.name ? { name: route.name } : {}),
       expected: route.expect.times,
+      ...(route.expect.minIntervalMs !== undefined
+        ? { minIntervalMs: route.expect.minIntervalMs }
+        : {}),
       actual: 0,
     });
   }
   function report(childExitCode: number) {
     const checks: Array<(typeof RunReport.Type)["checks"][number]> = [];
-    for (const { mismatch, ...check } of routes.values()) {
+    for (const {
+      mismatch,
+      previousNanos: _previous,
+      ...check
+    } of routes.values()) {
       checks.push(
         Route.make({
           ...check,
-          passed: check.actual === check.expected,
+          passed:
+            check.actual === check.expected &&
+            (check.minIntervalMs === undefined ||
+              (check.shortestIntervalMs ?? 0) >= check.minIntervalMs),
           ...(check.actual < check.expected && mismatch ? { mismatch } : {}),
         }),
       );
@@ -102,6 +132,15 @@ export function renderReport(report: RunReport) {
         !check.passed && check.lastStatus !== undefined
           ? " (last response " + check.lastStatus + ")"
           : "";
+      const timing =
+        check._tag === "Route" && check.minIntervalMs !== undefined
+          ? "\n  Minimum interval: " +
+            check.minIntervalMs +
+            " ms, shortest observed: " +
+            (check.shortestIntervalMs === undefined
+              ? "fewer than two matches"
+              : check.shortestIntervalMs + " ms")
+          : "";
       const reason = check.mismatch
         ? "\n  " +
           (check._tag === "Route"
@@ -109,7 +148,7 @@ export function renderReport(report: RunReport) {
             : "Last unmatched request: ") +
           check.mismatch
         : "";
-      return `stubd: ${check.passed ? "PASS" : "FAIL"} ${label}: expected ${check.expected}, received ${check.actual}${last}${reason}`;
+      return `stubd: ${check.passed ? "PASS" : "FAIL"} ${label}: expected ${check.expected}, received ${check.actual}${last}${timing}${reason}`;
     })
     .join("\n");
 }
