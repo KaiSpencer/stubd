@@ -42,3 +42,11 @@ SDK declarations for both Promise and Effect usage.
 Select the target before calling resolve. The host decides what to do with
 Unmatched. An engine failure must never authorize a network request.
 See CONTRIBUTING.md and tests/contracts/engine.test.ts before adding adapters.
+
+## Formal verification
+
+Read [the model guide](tests/formal/README.md) when changing session ownership,
+sequence reservation, history or RPC dispatch. Run `bun run test:formal`.
+Update the specification for intentional behavior changes. Preserve invariants
+when refactoring and add an expected counterexample for each new safety property.
+Reproduce implementation failures in deterministic contract or journey tests.
