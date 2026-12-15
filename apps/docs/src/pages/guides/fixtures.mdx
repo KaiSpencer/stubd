@@ -73,6 +73,14 @@ stubd: PASS unmatched requests: expected 0, received 0
 
 If a route falls short, stubd can show why it rejected a request for the same method and path. It checks up to five candidates per request and skips requests that satisfied another route’s expected count. For example, `Header mismatch: x-attempt` identifies the field without printing its value. This is a clue, not proof that the request was intended for this route.
 
+### Check retry timing
+
+Use `"expect": { "times": 2, "minIntervalMs": 1000 }` to require two matches at least one second apart. The interval must be a positive whole number of milliseconds and `times` must be at least two. With more attempts, every consecutive pair must meet the minimum.
+
+stubd measures from one matching decision to the next on the same route. This includes any mock response delay. Calls from different clients or with different path parameters count together if they win the same route. Use a dedicated route to isolate a retry.
+
+The report includes `minIntervalMs` and, after two or more matches, `shortestIntervalMs` rounded down to whole milliseconds. A short interval fails the check even when the count is correct.
+
 ### Collect a report in CI
 
 ```sh

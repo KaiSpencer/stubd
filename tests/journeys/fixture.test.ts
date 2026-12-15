@@ -1,3 +1,4 @@
+import { RunReport } from "../../apps/cli/src/RunReport";
 import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync, renameSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -405,4 +406,54 @@ test("a valid initial attempt is not reported as a malformed retry", async () =>
   expect(result.status, result.err).toBe(2);
   expect(result.err).toContain("FAIL POST retry: expected 1, received 0");
   expect(result.err).not.toContain("Header mismatch");
+});
+
+test("run fails when the client retries too quickly despite the correct count", async () => {
+  using dir = workspace();
+  const cli = shell();
+  await Bun.write(
+    dir.file,
+    JSON.stringify({
+      version: 1,
+      routes: [
+        {
+          method: "GET",
+          path: "/stock",
+          expect: { times: 2, minIntervalMs: 60000 },
+          response: { status: 429, next: [{ status: 200 }] },
+        },
+      ],
+    }),
+  );
+  const result = await cli.run(
+    "run",
+    dir.file,
+    "--format=json",
+    "--",
+    "node",
+    "--input-type=module",
+    "-e",
+    `
+    for (const status of [429, 200]) {
+      if ((await fetch(process.env.STUBD_URL + "/stock")).status !== status) process.exit(1);
+    }`,
+  );
+  expect(result.status, result.err).toBe(2);
+  const report = Schema.decodeUnknownSync(RunReport)(JSON.parse(result.out));
+  expect(report).toMatchObject({
+    childExitCode: 0,
+    exitCode: 2,
+    checks: [
+      {
+        actual: 2,
+        expected: 2,
+        passed: false,
+        minIntervalMs: 60000,
+        lastStatus: 200,
+      },
+    ],
+  });
+  const route = report.checks[0];
+  if (route?._tag !== "Route") throw new Error("Missing route check");
+  expect(route.shortestIntervalMs).toBeLessThan(60000);
 });

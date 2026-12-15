@@ -1,7 +1,7 @@
 import { counters } from "./RunReport";
 import { makeServer } from "@stubd/runtime";
 import { platform } from "#platform";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import {
   type Failure,
   FixtureSchema,
@@ -206,7 +206,7 @@ export const temporary = Effect.fn("Operations.temporary")(function* (
   strictMode: boolean,
 ) {
   const fixture = yield* decodeFixture(raw);
-  const checks = counters(fixture, strictMode);
+  const checks = counters(fixture, strictMode, yield* Clock.Clock);
   const enabled = strictMode || fixture.routes.some((route) => route.expect);
   const server = yield* makeServer(
     0,

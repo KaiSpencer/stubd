@@ -56,7 +56,7 @@ npx stubd verify :2222/stock --method GET --times 2
 npx stubd stop :2222
 ```
 
-Two requests confirm a single retry. To check the delay, compare the request timestamps.
+Two requests confirm a single retry. Compare request timestamps to check the delay, or use `"expect": { "times": 2, "minIntervalMs": 1000 }` on a fixture route with `stubd run` to check it automatically.
 See the [retry walkthrough](https://stubd.vercel.app/recipes/codex) for a script with automatic cleanup.
 
 ## Built for agents

@@ -38,14 +38,35 @@
                 "maximum": 9007199254740991,
                 "description": "Exact request count. Use zero to forbid a match.",
                 "examples": [1, 2, 0]
+              },
+              "minIntervalMs": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0,
+                "description": "Minimum milliseconds between consecutive matches of this route. Requires times of at least 2.",
+                "examples": [1000]
               }
             },
             "required": ["times"],
             "additionalProperties": false,
-            "description": "Checked by stubd run after the command exits. Omit to allow any count.",
-            "examples": [
+            "allOf": [
               {
-                "times": 2
+                "if": {
+                  "required": ["minIntervalMs"]
+                },
+                "then": {
+                  "properties": {
+                    "times": {
+                      "minimum": 2
+                    }
+                  }
+                },
+                "description": "Checked by stubd run after the command exits. Omit to allow any count.",
+                "examples": [
+                  {
+                    "times": 2
+                  }
+                ]
               }
             ]
           },

@@ -38,7 +38,29 @@ export const Expectation = S.Struct({
     description: "Exact request count. Use zero to forbid a match.",
     examples: [1, 2, 0],
   }),
-});
+  minIntervalMs: S.optionalKey(
+    S.Int.check(S.isGreaterThan(0)).annotate({
+      description:
+        "Minimum milliseconds between consecutive matches of this route. Requires times of at least 2.",
+      examples: [1000],
+    }),
+  ),
+}).check(
+  S.makeFilter(
+    ({ times, minIntervalMs }) =>
+      minIntervalMs === undefined ||
+      times >= 2 || {
+        path: ["times"],
+        issue: "Expected at least 2 with minIntervalMs",
+      },
+    {
+      toJsonSchema: () => ({
+        if: { required: ["minIntervalMs"] },
+        then: { properties: { times: { minimum: 2 } } },
+      }),
+    },
+  ),
+);
 export type NamedRule = RuleData & {
   readonly name?: string;
   readonly expect?: typeof Expectation.Type;
