@@ -11,6 +11,7 @@ const now = () => performance.now();
 function command(args: string[], session = crypto.randomUUID()) {
   const start = now();
   const child = Bun.spawnSync([process.execPath, ...args], {
+    cwd: import.meta.dir,
     env: { ...process.env, STUBD_SESSION: session },
     timeout: 15000,
   });
@@ -39,7 +40,7 @@ async function processes() {
     }
     const session = crypto.randomUUID();
     const cli = (...args: string[]) =>
-      command(["apps/cli/src/main.ts", ...args, "--format=json"], session);
+      command(["../apps/cli/src/main.ts", ...args, "--format=json"], session);
     const get = (port: number, path: string) => {
       const { ms, out } = cli("get", `:${port}/${path}`, "--text", path);
       return { ms, route: registration(JSON.parse(out)) };

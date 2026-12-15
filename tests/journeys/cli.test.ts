@@ -159,17 +159,16 @@ test("JSON failures preserve issue paths, reject ambiguous URLs and omit payload
   ).toBe("INVALID_CONFIGURATION");
 });
 
-test("response flag errors omit payloads and never register a route", async () => {
-  const cli = shell();
-  for (const flags of [
-    ["--json", "{private"],
-    ["--status", "private"],
-    ["--text", "private", "--json", "null"],
-    ["--status", "204", "--text", "private"],
-    ["--header", "private", "--status", "200"],
-    ["--header", "X: private", "--header", "x: duplicate", "--status", "200"],
-  ]) {
-    const result = await cli.invoke(
+for (const flags of [
+  ["--json", "{private"],
+  ["--status", "private"],
+  ["--text", "private", "--json", "null"],
+  ["--status", "204", "--text", "private"],
+  ["--header", "private", "--status", "200"],
+  ["--header", "X: private", "--header", "x: duplicate", "--status", "200"],
+]) {
+  test(`response flags reject ${flags.join(" ")} without exposing the payload`, async () => {
+    const result = await shell().invoke(
       2,
       "get",
       ":0",
@@ -181,25 +180,24 @@ test("response flag errors omit payloads and never register a route", async () =
     expect(["INVALID_COMMAND", "INVALID_TARGET"]).toContain(
       failure(result).code,
     );
-  }
-});
+  });
+}
 
-test("CLI presents redacted response issues in both output formats", async () => {
-  const cli = shell();
-  for (const [code, ...flags] of [
-    ["BODY_NOT_ALLOWED", "--json", "null", "--status", "204"],
-    ["INVALID_STATUS", "--status", "private"],
-    ["CONFLICTING_BODY_TYPES", "--text", "private", "--json", "0"],
-    [
-      "RESERVED_HEADER",
-      "--header",
-      "Content-Encoding: gzip",
-      "--text",
-      "private",
-    ],
-    ["INVALID_HEADER", "--header", "Content-Type:   ", "--text", "private"],
-  ] as const) {
-    const result = await cli.invoke(
+for (const [code, ...flags] of [
+  ["BODY_NOT_ALLOWED", "--json", "null", "--status", "204"],
+  ["INVALID_STATUS", "--status", "private"],
+  ["CONFLICTING_BODY_TYPES", "--text", "private", "--json", "0"],
+  [
+    "RESERVED_HEADER",
+    "--header",
+    "Content-Encoding: gzip",
+    "--text",
+    "private",
+  ],
+  ["INVALID_HEADER", "--header", "Content-Type:   ", "--text", "private"],
+] as const) {
+  test(`CLI redacts ${code} in JSON`, async () => {
+    const result = await shell().invoke(
       2,
       "get",
       ":0",
@@ -213,8 +211,11 @@ test("CLI presents redacted response issues in both output formats", async () =>
     expect(error.issues[0]?.code).toBe(code);
     expect(error.issues[0]?.suggestion).toBeTruthy();
     expect(JSON.stringify(result)).not.toContain("private");
-  }
-  const text = await cli.run(
+  });
+}
+
+test("CLI redacts BODY_NOT_ALLOWED in text", async () => {
+  const text = await shell().run(
     "get",
     ":0",
     "--text",
