@@ -7,6 +7,12 @@ import { ownDaemon } from "./daemon";
 import { shell, socketDir } from "./shell";
 import { closed } from "../contracts/http";
 
+async function waitForIdleShutdown(session: string) {
+  const path = socketDir + "/v6-" + session + ".sock";
+  for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
+  expect(existsSync(path)).toBeFalse();
+}
+
 test("CLI idempotent cleanup and idle daemon shutdown", async () => {
   const cli = shell();
   let port = 0;
@@ -16,9 +22,7 @@ test("CLI idempotent cleanup and idle daemon shutdown", async () => {
     if (port) expect((await cli.stop(port)).action).toBe("stopped");
   }
   await closed("http://127.0.0.1:" + port);
-  const path = socketDir + "/v6-" + cli.session + ".sock";
-  for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
-  expect(existsSync(path)).toBeFalse();
+  await waitForIdleShutdown(cli.session);
   expect((await cli.stop(port)).action).toBe("absent");
 }, 20000);
 test("a session cannot capture or stop another session's port", async () => {
@@ -67,7 +71,7 @@ test("parallel first commands and independent listeners", async () => {
     await Promise.all(results.map((r) => cli.stop(r.port)));
   }
 }, 15000);
-test("agent discovery and machine-readable invocation errors", async () => {
+test("agent discovery lists the supported tools", async () => {
   const { invoke } = shell();
   expect(
     description(await invoke(0, "describe")).tools.map((t) => t.name),
@@ -89,6 +93,10 @@ test("agent discovery and machine-readable invocation errors", async () => {
     "clear",
     "capture",
   ]);
+});
+
+test("CLI returns machine-readable invocation errors", async () => {
+  const { invoke } = shell();
   const missing = failure(await invoke(2, "get", ":0", "--format", "json"));
   expect(missing.code).toBe("INVALID_COMMAND");
   expect(missing.message).toContain("--text");
@@ -209,6 +217,7 @@ for (const [code, ...flags] of [
       "--format",
       "json",
     );
+    expect(failure(result).code).toBe("INVALID_TARGET");
     const error = Schema.decodeUnknownSync(Diagnostic)(result);
     if (error._tag !== "InvalidTarget")
       throw new Error("Expected InvalidTarget");
@@ -233,19 +242,23 @@ test("CLI redacts BODY_NOT_ALLOWED in text", async () => {
   expect(text.err).not.toContain("private");
 });
 
+for (const args of [
+  ["verify", ":2222", "--times", "private"],
+  ["requests", ":2222", "--matched", "private"],
+  ["capture", ":2222", "private"],
+] as const) {
+  test("CLI redacts invalid arguments for " + args[0], async () => {
+    const cli = shell();
+    const error = await cli.invoke(2, ...args, "--format", "json");
+    expect(error).toMatchObject({ code: "INVALID_TARGET" });
+    expect(JSON.stringify(error)).not.toContain("private");
+  });
+}
+
 test("inspect and verify a session through the CLI", async () => {
   const cli = shell();
   const run = (...args: string[]) => cli.invoke(0, ...args, "--format", "json");
   expect(await run("list")).toMatchObject({ ports: [] });
-  for (const args of [
-    ["verify", ":2222", "--times", "private"],
-    ["requests", ":2222", "--matched", "private"],
-    ["capture", ":2222", "private"],
-  ]) {
-    const error = await cli.invoke(2, ...args, "--format", "json");
-    expect(error).toMatchObject({ code: "INVALID_TARGET" });
-    expect(JSON.stringify(error)).not.toContain("private");
-  }
   const { url, port } = await cli.get(0, "/hello", "ok");
   const address = ":" + port;
   try {
@@ -293,6 +306,7 @@ test("inspect and verify a session through the CLI", async () => {
   } finally {
     await cli.stop(port);
   }
+  await waitForIdleShutdown(cli.session);
   expect(
     await cli.invoke(2, "requests", address, "--format", "json"),
   ).toMatchObject({ code: "SERVER_CLOSED" });
@@ -364,7 +378,9 @@ test("CLI selects a payment rule, verifies it without capture and explains a mis
 }, 20000);
 
 test("ephemeral CLI listener expires after its registering process exits", async () => {
-  const cli = shell();
+  // Keep list connected to the same daemon after its last listener expires.
+  const cli = shell({ STUBD_IDLE_MS: "60000" });
+  await using _daemon = await ownDaemon(cli);
   const route = registration(
     await cli.invoke(
       0,
@@ -378,19 +394,15 @@ test("ephemeral CLI listener expires after its registering process exits", async
       "json",
     ),
   );
-  try {
-    for (let i = 0; i < 30; i++) {
-      const result = await cli.invoke(0, "list", "--format", "json");
-      if (Schema.is(Schema.Struct({ ports: Schema.Tuple([]) }))(result)) {
-        await closed(route.url);
-        return;
-      }
-      await Bun.sleep(50);
+  for (let i = 0; i < 30; i++) {
+    const result = await cli.invoke(0, "list", "--format", "json");
+    if (Schema.is(Schema.Struct({ ports: Schema.Tuple([]) }))(result)) {
+      await closed(route.url);
+      return;
     }
-    throw new Error("listener remained active");
-  } finally {
-    await cli.stop(route.port);
+    await Bun.sleep(50);
   }
+  throw new Error("listener remained active");
 }, 20000);
 
 test("CLI help and validation use distinct output channels", async () => {
