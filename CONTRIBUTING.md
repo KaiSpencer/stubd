@@ -16,6 +16,18 @@ also needs Git, Bash, jq, tar, npm and Node with TypeScript stripping and async 
   It installs the tarball in a temporary consumer outside the checkout. npm
   may fetch dependencies. TypeScript checks the consumer declarations with
   library checking enabled. Node and Bun both execute the example.
+- Run a suite directly with `bunx vitest run tests/integrations/vitest.test.mts`
+  or `bunx playwright test tests/integrations/playwright.spec.mts`. Install the
+  browser once with `bunx playwright install chromium --only-shell`. For Bun use
+  `bun test ./tests/integrations/bun.test.mts`. For Jest use the packed consumer
+  with `bun run test:integrations pinned jest` to load the ESM build.
+- `bun run test:integrations` builds the package and runs all four runners’
+  recipes and integration suites outside the workspace. It downloads Chromium
+  headless shell through Playwright on first use. Linux machines need Chromium
+  system libraries. Each runner checks expected failures in its own suite.
+  Keep the runner pins in root devDependencies and supported ranges in the SDK
+  optional peers. Nightly maintenance also runs the minimum and newest compatible
+  versions. Run `bun scripts/TestArtifacts.ts --integrations latest` against a fresh build.
 - `bun run build:local` creates one AOT executable at `dist/stubd` and the publishable
   `dist/stubd.tgz`. Bun also generates experimental AOT source next to declarations
   in dist/decl. Only the declarations go into the package alongside built JS.
@@ -55,6 +67,17 @@ candidates run `bun run build:local` and `bun run test:artifacts` before staging
 the tested tarball. Nightly maintenance runs the dependency audit and verifies
 Node 24 and the latest Bun canary separately. The Benchmarks workflow runs
 the full comparison nightly.
+
+Scheduled Maintenance and Benchmarks runs open one issue per failing job,
+update it on repeated failures and close it after recovery. Pull requests,
+manual dispatches and cancellations do not file issues. Keep job names stable
+because the reporter uses them to identify incidents. Only the reporting job
+has issue write access. Its lifecycle tests use a simulated GitHub client.
+
+To reproduce a nightly runner job, run `bun run test:integrations latest vitest`
+or substitute `minimum` and any of `playwright`, `bun` or `jest`. All eight jobs
+run independently. Bun uses the pinned runtime locally and npm-distributed
+stable releases for its minimum and latest compatibility jobs.
 
 For workflow changes, run `actionlint` and `shellcheck .github/scripts/*.sh`.
 Run `bun audit --audit-level=high` for the audit. When changing `.bun-version`,
@@ -261,7 +284,7 @@ Test Codex with a temporary profile from the repository root.
 ```
 
 Full verification exercises the skill's shell example, the installed CLI
-recipes, and the Playwright and Vitest examples in a temporary consumer.
+recipes and the Bun, Jest, Playwright and Vitest examples in temporary consumers.
 The [blind evaluation](evals/README.md) measures recommendations separately.
 
 After a release, check the published CLI supports the skill examples and

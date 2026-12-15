@@ -21,6 +21,30 @@
   "exports": {
     ".": "./src/index.ts",
     "./fixture": "./src/fixture.ts",
-    "./effect": "./src/effect.ts"
+    "./effect": "./src/effect.ts",
+    "./vitest": "./src/vitest.ts",
+    "./playwright": "./src/playwright.ts",
+    "./bun": "./src/bun.ts",
+    "./jest": "./src/jest.ts"
+  },
+  "peerDependencies": {
+    "@playwright/test": "^1.66.0",
+    "vitest": "^5.1.2",
+    "@jest/globals": "^30.5.2",
+    "jest": "^30.5.2"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    },
+    "@jest/globals": {
+      "optional": true
+    },
+    "jest": {
+      "optional": true
+    }
   }
 }

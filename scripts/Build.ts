@@ -64,6 +64,14 @@ export async function buildPackage(dir: string) {
       "effect",
       "--external",
       "@effect/*",
+      "--external",
+      "stubd",
+      "--external",
+      "bun:test",
+      ...Object.keys(manifest.peerDependencies).flatMap((name) => [
+        "--external",
+        name,
+      ]),
     ];
     run(["build", ...sdk, ...flags, "--outdir", out + "/" + target]);
   }
@@ -144,8 +152,14 @@ export async function buildPackage(dir: string) {
           ".": entry("index"),
           "./effect": entry("effect"),
           "./fixture": entry("fixture"),
+          "./vitest": entry("vitest"),
+          "./bun": entry("bun"),
+          "./jest": entry("jest"),
+          "./playwright": entry("playwright"),
           "./schema.json": "./schema.json",
         },
+        peerDependencies: manifest.peerDependencies,
+        peerDependenciesMeta: manifest.peerDependenciesMeta,
         dependencies: {
           effect: catalog.effect,
           "@effect/platform-bun": catalog["@effect/platform-bun"],

@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { test } from "bun:test";
+import { expect, test as apiTest } from "stubd/bun";
 import { rejects } from "node:assert/strict";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { Http, Rule, Response as Reply, stub } from "stubd";
@@ -172,18 +173,21 @@ testEffect(
   }),
 );
 
-test("a tie uses creation order and replacing an older rule keeps its rank", async () => {
-  await using api = await stub();
-  const a = { query: { a: "1" } };
-  const b = { query: { b: "2" } };
-  const { url } = await api.get("/search", { status: 200 }, a);
-  await api.get("/search", { status: 201 }, b);
-  await api.get("/search", { status: 202 }, a);
-  const target = url + "?a=1&b=2";
-  expect((await fetch(target)).status).toBe(201);
-  await api.get("/search", { status: 203 }, { query: { a: "1", b: "2" } });
-  expect((await fetch(target)).status).toBe(203);
-});
+apiTest(
+  "a tie uses creation order and replacing an older rule keeps its rank",
+  async ({ api }) => {
+    const a = { query: { a: "1" } };
+    const b = { query: { b: "2" } };
+    const { url } = await api.get("/search", { status: 200 }, a);
+    await api.get("/search", { status: 201 }, b);
+    await api.get("/search", { status: 202 }, a);
+    const target = url + "?a=1&b=2";
+    expect((await fetch(target)).status).toBe(201);
+    await api.get("/search", { status: 203 }, { query: { a: "1", b: "2" } });
+    expect((await fetch(target)).status).toBe(203);
+    await expect(api).toHaveReceived("GET", "/search", { times: 2 });
+  },
+);
 
 testEffect(
   "unrelated body rules stay lazy and all eligible rules share one read",
@@ -216,37 +220,40 @@ testEffect(
   }),
 );
 
-test("only the winning rule advances its response sequence", async () => {
-  await using api = await stub();
-  const path = "/orders/:id";
-  const fallback = await api.post(path, {
-    status: 403,
-    next: [{ status: 401 }],
-  });
-  const match = { query: { mode: "test" }, json: { paid: true } };
-  const plan = { status: 503, next: [{ status: 201, delayMs: 1 }] } as const;
-  const paid = await api.post(path, plan, match);
-  const post = async (id: number, value: boolean) =>
-    (
-      await fetch(api.url + "/orders/" + id + "?mode=test", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ paid: value }),
-      })
-    ).status;
-  expect(await post(1, false)).toBe(403);
-  expect(await post(2, true)).toBe(503);
-  expect(await api.post(path, plan, match)).toMatchObject({
-    action: "unchanged",
-    ruleId: paid.ruleId,
-  });
-  expect(await post(3, true)).toBe(201);
-  expect(await post(4, false)).toBe(401);
-  await api.verify({ ruleId: paid.ruleId, times: 2 });
-  await api.verify({ ruleId: fallback.ruleId, times: 2 });
-  expect(
-    await api.post(path, { status: 503, next: [{ status: 202 }] }, match),
-  ).toMatchObject({ action: "updated", ruleId: paid.ruleId });
-  expect(await post(5, true)).toBe(503);
-  expect(await post(6, true)).toBe(202);
-});
+apiTest(
+  "only the winning rule advances its response sequence",
+  async ({ api }) => {
+    const path = "/orders/:id";
+    const fallback = await api.post(path, {
+      status: 403,
+      next: [{ status: 401 }],
+    });
+    const match = { query: { mode: "test" }, json: { paid: true } };
+    const plan = { status: 503, next: [{ status: 201, delayMs: 1 }] } as const;
+    const paid = await api.post(path, plan, match);
+    const post = async (id: number, value: boolean) =>
+      (
+        await fetch(api.url + "/orders/" + id + "?mode=test", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ paid: value }),
+        })
+      ).status;
+    expect(await post(1, false)).toBe(403);
+    expect(await post(2, true)).toBe(503);
+    expect(await api.post(path, plan, match)).toMatchObject({
+      action: "unchanged",
+      ruleId: paid.ruleId,
+    });
+    expect(await post(3, true)).toBe(201);
+    expect(await post(4, false)).toBe(401);
+    await api.verify({ ruleId: paid.ruleId, times: 2 });
+    await api.verify({ ruleId: fallback.ruleId, times: 2 });
+    expect(
+      await api.post(path, { status: 503, next: [{ status: 202 }] }, match),
+    ).toMatchObject({ action: "updated", ruleId: paid.ruleId });
+    expect(await post(5, true)).toBe(503);
+    expect(await post(6, true)).toBe(202);
+    await expect(api).toHaveNoUnmatchedRequests();
+  },
+);

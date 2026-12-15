@@ -111,6 +111,21 @@ Each run gets a free port and closes the mock when the command exits. For live e
 
 ## In tests
 
+Import `test` and `expect` from `stubd/vitest`, `stubd/playwright`, `stubd/bun` or `stubd/jest`. Each test gets an isolated server and automatic cleanup. See the setup guides for [Vitest](https://stubd.vercel.app/recipes/vitest), [Playwright](https://stubd.vercel.app/recipes/playwright), [Bun](https://stubd.vercel.app/recipes/bun) and [Jest ESM](https://stubd.vercel.app/recipes/jest).
+
+```ts
+import { test, expect } from "stubd/vitest"
+
+test("creates one order", async ({ api }) => {
+  await api.post("/orders", { status: 201 })
+  const response = await fetch(api.url + "/orders", { method: "POST" })
+  expect(response.status).toBe(201)
+  await expect(api).toHaveReceived("POST", "/orders")
+})
+```
+
+### Standalone SDK
+
 Install the SDK with `npm install -D stubd`. Each test gets a free port and
 `await using` closes the server when the test ends.
 
