@@ -131,6 +131,13 @@ The executable and packed SDK installation are cached separately under
 The cache keeps the two most recent versions of each artifact and protects
 active readers. Remove `dist/e2e` between runs to reclaim space.
 
+## Architecture decision records
+
+- [Daemon ownership and RPC failure semantics](docs/adr/0001-daemon-and-rpc.md)
+- [Matcher identity and precedence](docs/adr/0002-matcher-identity.md)
+- [Effect and adapter boundaries](docs/adr/0003-effect-and-adapters.md)
+- [Packaging and distribution](docs/adr/0004-distribution.md)
+
 ## Dependency direction
 
 1. **core** owns the schema model, strict decoders and RPC contract. A requested
