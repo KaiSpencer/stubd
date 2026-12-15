@@ -56,8 +56,11 @@ on the PR branch.
 | PR | Format, lint, type check, source tests and packaged journeys for code changes |
 | Merge group | Type check, source tests and packaged journeys for the combined code |
 | Main push | Check for pending changesets and a package version bump |
-| Nightly maintenance | Dependency audit, HTTP benchmark, full verification on Node 24 and the latest Bun canary separately |
+| Nightly maintenance | Dependency audit, HTTP benchmark, package compatibility and full verification on the latest Bun canary |
 | Manual Verify | All PR checks, including workflow validation and dependency audit |
+
+See [verification and CI](.github/verification.md) for runtime support,
+release checks, JUnit reports and failure diagnostics.
 
 The selector in `.github/scripts/plan.sh` compares the PR merge against its
 first parent or the entire queue group against its base SHA. Unknown inputs,
