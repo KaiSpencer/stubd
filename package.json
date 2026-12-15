@@ -29,6 +29,8 @@
   "scripts": {
     "check:effect": "effect-tsgo tsc -p tsconfig.json",
     "setup:editor": "effect-tsgo patch --typescript",
+    "doctor": "bun scripts/Doctor.ts",
+    "update:effect": "bun scripts/UpdateEffect.ts",
     "dev": "bun apps/cli/src/main.ts",
     "version:release": "changeset version && bun install --lockfile-only",
     "verify": "bun scripts/Verify.ts",

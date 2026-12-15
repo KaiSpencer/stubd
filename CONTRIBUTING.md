@@ -1,11 +1,15 @@
 # Developing stubd
 
-Use the exact Bun canary in .bun-version for the native checker, formatter,
+Use the exact Bun canary in [`.bun-version`](.bun-version) for the native checker, formatter,
 linter and experimental AOT build. The dated npm package version can differ
-from the runtime banner. The tested revision is 174554cc2. Full verification
+from the runtime banner. Check the suffix of `bun --revision` against
+[`.bun-revision`](.bun-revision). Full verification
 also needs npm and Node with TypeScript stripping and async disposal (tested on Node 26).
 
 - `bun install --frozen-lockfile` installs the workspace.
+- `bun run doctor` checks the pins, Node features, npm, installed dependencies
+  and temporary directory. It works before installation and exits nonzero
+  if anything needs fixing. It does not install or update packages.
 - `bun test` exercises the source. Use `bun run test:unit` for a fast inner loop.
 - `bun run verify` checks formatting, lint, root and workspace types, runs tests,
   builds local artifacts and repeats process journeys against each artifact.
@@ -21,8 +25,8 @@ also needs npm and Node with TypeScript stripping and async disposal (tested on 
 - `bun run build:local` creates one AOT executable at `dist/stubd` and the publishable
   `dist/stubd.tgz`. Bun also generates experimental AOT source next to declarations
   in dist/decl. Only the declarations go into the package alongside built JS.
-- `bun run bench` measures a local SDK first response, 1,000 verified requests
-  at concurrency ten, cleanup and process RSS. No performance threshold is set.
+- `bun run bench` prints smoke benchmark JSON. Use `bun run bench --full`
+  for the nightly workload. See [benchmark methodology](benchmarks/README.md).
 
 ## Lint and editor checks
 
@@ -56,7 +60,8 @@ on the PR branch.
 | PR | Format, lint, type check, source tests and packaged journeys for code changes |
 | Merge group | Type check, source tests and packaged journeys for the combined code |
 | Main push | Check for pending changesets and a package version bump |
-| Nightly maintenance | Dependency audit, HTTP benchmark, package compatibility and full verification on the latest Bun canary |
+| Nightly maintenance | Dependency audit, package compatibility and full verification on the latest Bun canary |
+| Nightly benchmarks | Full benchmark comparison in the separate Benchmarks workflow |
 | Manual Verify | All PR checks, including workflow validation and dependency audit |
 
 See [verification and CI](.github/verification.md) for runtime support,
@@ -79,12 +84,14 @@ for the queue. Add `--skip-docs` when the site is unaffected. Use
 `--stage=docs`, `--stage=tests` or `--stage=artifacts` for individual jobs.
 The artifact job builds a fresh executable and npm tarball. Run
 `bun audit --audit-level=high` for the audit. When changing `.bun-version`,
-update the expected revision in `.github/actions/setup/action.yml` too.
+update `packageManager` in `package.json` to match and record the new binary’s
+revision suffix in `.bun-revision`. Run `bun run doctor` to check both pins.
 
 CodeQL runs weekly and on PRs except prose, MDX, license, lockfile and
 vendored-only edits. CodeQL and Maintenance are outside the required gate.
 The hosted Renovate app needs repository access for weekly grouped updates.
-Update Effect and Bun manually to keep the subtree and revision in sync.
+Use [the Effect update procedure](scripts/UpdateEffect.md) for runtime upgrades.
+Renovate groups the compiler plugin separately. Keep Bun updates manual.
 
 ## Running contracts
 
