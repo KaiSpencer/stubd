@@ -1,0 +1,72 @@
+name: Verify public stubd
+on:
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      release_run:
+        description: Successful Release stubd run ID from main
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency: verify-public-stubd-${{ inputs.release_run || 'scheduled' }}
+
+jobs:
+  releases:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      candidates: ${{ steps.find.outputs.candidates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ inputs.release_run }}
+        run: bash .github/scripts/publication-runs.sh >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: releases
+    if: needs.releases.outputs.candidates != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.releases.outputs.candidates) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.release.sha }}
+          path: release
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Retrieve verified tarball when retained
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ matrix.release.id }}
+        run: |
+          available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=stubd" \
+            --jq '[.artifacts[] | select(.name == "stubd" and .expired == false)] | length')
+          if [[ "$available" != 0 ]]; then
+            gh run download "$RUN_ID" -n stubd -D "$RUNNER_TEMP/verified"
+            test -s "$RUNNER_TEMP/verified/stubd.tgz"
+          fi
+      - name: Verify npm bytes and run release examples
+        working-directory: release
+        env:
+          REQUIRE_PUBLIC: ${{ github.event_name == 'workflow_dispatch' || matrix.release.overdue }}
+        run: bash ../.github/scripts/publication.sh "$RUNNER_TEMP/verified/stubd.tgz"
