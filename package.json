@@ -44,6 +44,7 @@
     "test:artifacts": "bash .github/scripts/package.sh && bun scripts/TestArtifacts.ts",
     "build:local": "bun scripts/Build.ts",
     "test:e2e": "bun scripts/E2E.ts",
+    "schema:fixture": "bun scripts/FixtureSchema.ts",
     "bench": "bun benchmarks/Smoke.ts",
     "docs": "bun run --cwd apps/docs dev",
     "docs:build": "bun run --cwd apps/docs build && bun scripts/CheckDocs.ts"

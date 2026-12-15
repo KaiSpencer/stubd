@@ -1,0 +1,17 @@
+{
+  "$schema": "https://stubd.vercel.app/schemas/v1.json",
+  "version": 1,
+  "routes": [
+    {
+      "name": "pagination",
+      "method": "GET",
+      "path": "/items",
+      "response": {
+        "json": {
+          "page": "{{query.page}}",
+          "items": []
+        }
+      }
+    }
+  ]
+}

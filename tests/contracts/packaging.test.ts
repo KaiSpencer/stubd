@@ -12,6 +12,7 @@ test("package follows public declaration references and skips implementation fil
       'export type { A } from "./A.js";',
     );
     await Bun.write(resolve(root, "stubd/src/effect.d.ts"), "export {};");
+    await Bun.write(resolve(root, "stubd/src/fixture.d.ts"), "export {};");
     await Bun.write(
       resolve(root, "stubd/src/A.d.ts"),
       'export type A = import("../../core/src/B.js").B;',
@@ -25,6 +26,7 @@ test("package follows public declaration references and skips implementation fil
       "core/src/B.d.ts",
       "stubd/src/A.d.ts",
       "stubd/src/effect.d.ts",
+      "stubd/src/fixture.d.ts",
       "stubd/src/index.d.ts",
     ]);
   } finally {

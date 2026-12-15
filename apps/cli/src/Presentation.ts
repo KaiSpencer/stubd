@@ -28,6 +28,7 @@ export function print(
           .map((r) =>
             [
               r.ruleId,
+              ...(r.name ? [r.name] : []),
               r.method,
               r.path,
               "→",

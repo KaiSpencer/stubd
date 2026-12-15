@@ -10,7 +10,7 @@ import { closed } from "../contracts/http";
 import { shell, socketDir } from "./shell";
 
 const dir = socketDir;
-const pathFor = (session: string) => dir + "/v5-" + session + ".sock";
+const pathFor = (session: string) => dir + "/v6-" + session + ".sock";
 test("SIGTERM runs daemon scope finalizers", async () => {
   const cli = shell();
   const path = pathFor(cli.session);
@@ -127,7 +127,7 @@ test("session cleanup releases a listener even if the caller lost the reply", as
   await closed(url);
 }, 15000);
 
-for (const version of [1, 2, 3, 4])
+for (const version of [1, 2, 3, 4, 5])
   test("v" + version + " sessions fail discovery before dispatch", async () => {
     const cli = shell();
     mkdirSync(dir, { recursive: true, mode: 0o700 });

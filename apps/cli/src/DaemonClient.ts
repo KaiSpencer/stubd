@@ -4,6 +4,7 @@ import {
   Listeners,
   ServerClosed,
   type inspections,
+  type fixtureOperations,
   type Failure,
   StubdError,
   OutcomeUnknown,
@@ -23,10 +24,11 @@ const rejected = Schema.is(StubdError);
 const rpcError = (error: unknown) =>
   rejected(error) ? error : new OutcomeUnknown();
 
+type Specs = typeof inspections & typeof fixtureOperations;
 type InspectionClient = {
-  readonly [K in keyof typeof inspections]: (
-    input: (typeof inspections)[K]["payload"]["Type"],
-  ) => Effect.Effect<(typeof inspections)[K]["success"]["Type"], Failure>;
+  readonly [K in keyof Specs]: (
+    input: Specs[K]["payload"]["Type"],
+  ) => Effect.Effect<Specs[K]["success"]["Type"], Failure>;
 };
 export class DaemonClient extends Context.Service<
   DaemonClient,
@@ -44,20 +46,20 @@ export class DaemonClient extends Context.Service<
       Effect.gen(function* () {
         const { requestMs } = yield* timing;
         const fs = yield* FileSystem.FileSystem;
-        const register = Effect.fn("DaemonClient.register")(
-          function* (rule: Register) {
+        const launch = <A, E>(
+          call: (client: Effect.Success<typeof connect>) => Effect.Effect<A, E>,
+        ) =>
+          Effect.gen(function* () {
             const { session, path, running } = yield* discover(name);
             if (!running)
               yield* prepare(session, path).pipe(Effect.mapError(unavailable));
-            return yield* Effect.flatMap(connect, (c) => c.register(rule)).pipe(
+            return yield* Effect.flatMap(connect, call).pipe(
               Effect.provide(ipcClient(path)),
               Effect.scoped,
               Effect.mapError(rpcError),
               bounded(requestMs),
             );
-          },
-          Effect.provideService(FileSystem.FileSystem, fs),
-        );
+          }).pipe(Effect.provideService(FileSystem.FileSystem, fs));
         const stop = Effect.fn("DaemonClient.stop")(
           function* (rule: Stop) {
             const { path, running } = yield* discover(name);
@@ -87,9 +89,14 @@ export class DaemonClient extends Context.Service<
             );
           }).pipe(Effect.provideService(FileSystem.FileSystem, fs));
         return DaemonClient.of({
-          register,
+          register: (i) => launch((c) => c.register(i)),
           stop,
           inspect: {
+            start: (i) => launch((c) => c.start(i)),
+            apply: (i) => inspect((c) => c.apply(i)),
+            remove: (i) => inspect((c) => c.remove(i)),
+            reset: (i) => inspect((c) => c.reset(i)),
+            export: (i) => inspect((c) => c.export(i)),
             list: () =>
               inspect((c) => c.list({}), 0, Listeners.make({ ports: [] })),
             rules: (i) => inspect((c) => c.rules(i)),

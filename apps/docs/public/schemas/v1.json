@@ -1,0 +1,394 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stubd.vercel.app/schemas/v1.json",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "number",
+      "enum": [1]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+          },
+          "method": {
+            "type": "string",
+            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^(?!.*\\/(?:\\.|%2[eE]){1,2}(?:\\/|$))\\/(?!\\/)[A-Za-z0-9\\-._~!$&'()*+,;=:@%/]*$",
+            "description": "URL path with optional :name segments starting with /. Omit query, fragment and dot segments. Percent-encode spaces and Unicode."
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "match": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    }
+                  ]
+                }
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^[\\t -~]*$"
+                },
+                "propertyNames": {
+                  "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+                }
+              },
+              "json": {},
+              "jsonExact": {}
+            },
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "not": {
+                  "required": ["json", "jsonExact"]
+                }
+              }
+            ]
+          },
+          "template": {
+            "type": "boolean",
+            "description": "Defaults to true. Use {{params.id}}, {{query.key}}, {{headers.x-request-id}}, {{body.items.0.id}}, {{uuid}} or {{now}} in text and JSON values. Set false for literal braces."
+          },
+          "response": {
+            "type": "object",
+            "properties": {
+              "delayMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60000
+              },
+              "text": {
+                "type": "string"
+              },
+              "json": {},
+              "status": {
+                "type": "integer",
+                "minimum": 200,
+                "maximum": 599
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^[\\t -~]*$"
+                },
+                "allOf": [
+                  {
+                    "patternProperties": {
+                      "^([cC][oO][nN][tT][eE][nN][tT]-[tT][yY][pP][eE])$": {
+                        "pattern": "[^ \t]"
+                      }
+                    },
+                    "propertyNames": {
+                      "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+                      "not": {
+                        "pattern": "^([cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|[cC][oO][nN][tT][eE][nN][tT]-[eE][nN][cC][oO][dD][iI][nN][gG]|[cC][oO][nN][tT][eE][nN][tT]-[lL][eE][nN][gG][tT][hH]|[tT][rR][aA][nN][sS][fF][eE][rR]-[eE][nN][cC][oO][dD][iI][nN][gG]|[kK][eE][eE][pP]-[aA][lL][iI][vV][eE]|[tT][rR][aA][iI][lL][eE][rR]|[uU][pP][gG][rR][aA][dD][eE]|[tT][eE]|[pP][rR][oO][xX][yY]-[cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|__[pP][rR][oO][tT][oO]__|[cC][oO][nN][sS][tT][rR][uU][cC][tT][oO][rR])$"
+                      }
+                    }
+                  }
+                ]
+              },
+              "next": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "delayMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 60000
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "json": {},
+                      "status": {
+                        "type": "integer",
+                        "minimum": 200,
+                        "maximum": 599
+                      },
+                      "headers": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "^[\\t -~]*$"
+                        },
+                        "allOf": [
+                          {
+                            "patternProperties": {
+                              "^([cC][oO][nN][tT][eE][nN][tT]-[tT][yY][pP][eE])$": {
+                                "pattern": "[^ \t]"
+                              }
+                            },
+                            "propertyNames": {
+                              "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+                              "not": {
+                                "pattern": "^([cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|[cC][oO][nN][tT][eE][nN][tT]-[eE][nN][cC][oO][dD][iI][nN][gG]|[cC][oO][nN][tT][eE][nN][tT]-[lL][eE][nN][gG][tT][hH]|[tT][rR][aA][nN][sS][fF][eE][rR]-[eE][nN][cC][oO][dD][iI][nN][gG]|[kK][eE][eE][pP]-[aA][lL][iI][vV][eE]|[tT][rR][aA][iI][lL][eE][rR]|[uU][pP][gG][rR][aA][dD][eE]|[tT][eE]|[pP][rR][oO][xX][yY]-[cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|__[pP][rR][oO][tT][oO]__|[cC][oO][nN][sS][tT][rR][uU][cC][tT][oO][rR])$"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "oneOf": [
+                          {
+                            "required": ["status"],
+                            "not": {
+                              "anyOf": [
+                                {
+                                  "required": ["text"]
+                                },
+                                {
+                                  "required": ["json"]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "oneOf": [
+                              {
+                                "required": ["text"]
+                              },
+                              {
+                                "required": ["json"]
+                              }
+                            ],
+                            "properties": {
+                              "status": {
+                                "not": {
+                                  "enum": [204, 205, 304]
+                                }
+                              },
+                              "method": {
+                                "not": {
+                                  "const": "HEAD"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "delayMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 60000
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "json": {},
+                    "status": {
+                      "type": "integer",
+                      "minimum": 200,
+                      "maximum": 599
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "pattern": "^[\\t -~]*$"
+                      },
+                      "allOf": [
+                        {
+                          "patternProperties": {
+                            "^([cC][oO][nN][tT][eE][nN][tT]-[tT][yY][pP][eE])$": {
+                              "pattern": "[^ \t]"
+                            }
+                          },
+                          "propertyNames": {
+                            "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+                            "not": {
+                              "pattern": "^([cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|[cC][oO][nN][tT][eE][nN][tT]-[eE][nN][cC][oO][dD][iI][nN][gG]|[cC][oO][nN][tT][eE][nN][tT]-[lL][eE][nN][gG][tT][hH]|[tT][rR][aA][nN][sS][fF][eE][rR]-[eE][nN][cC][oO][dD][iI][nN][gG]|[kK][eE][eE][pP]-[aA][lL][iI][vV][eE]|[tT][rR][aA][iI][lL][eE][rR]|[uU][pP][gG][rR][aA][dD][eE]|[tT][eE]|[pP][rR][oO][xX][yY]-[cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|__[pP][rR][oO][tT][oO]__|[cC][oO][nN][sS][tT][rR][uU][cC][tT][oO][rR])$"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "required": ["status"],
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": ["text"]
+                              },
+                              {
+                                "required": ["json"]
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "oneOf": [
+                            {
+                              "required": ["text"]
+                            },
+                            {
+                              "required": ["json"]
+                            }
+                          ],
+                          "properties": {
+                            "status": {
+                              "not": {
+                                "enum": [204, 205, 304]
+                              }
+                            },
+                            "method": {
+                              "not": {
+                                "const": "HEAD"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "oneOf": [
+                  {
+                    "required": ["status"],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": ["text"]
+                        },
+                        {
+                          "required": ["json"]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "oneOf": [
+                      {
+                        "required": ["text"]
+                      },
+                      {
+                        "required": ["json"]
+                      }
+                    ],
+                    "properties": {
+                      "status": {
+                        "not": {
+                          "enum": [204, 205, 304]
+                        }
+                      },
+                      "method": {
+                        "not": {
+                          "const": "HEAD"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "required": ["method", "path", "response"],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "method": {
+                  "const": "HEAD"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "response": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": ["json"]
+                      },
+                      {
+                        "required": ["text"]
+                      }
+                    ]
+                  },
+                  "properties": {
+                    "next": {
+                      "items": {
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": ["json"]
+                            },
+                            {
+                              "required": ["text"]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "maxItems": 1000
+    }
+  },
+  "required": ["version", "routes"],
+  "additionalProperties": false,
+  "$defs": {}
+}

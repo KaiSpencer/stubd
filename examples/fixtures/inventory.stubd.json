@@ -1,0 +1,17 @@
+{
+  "$schema": "https://stubd.vercel.app/schemas/v1.json",
+  "version": 1,
+  "routes": [
+    {
+      "name": "inventory",
+      "method": "GET",
+      "path": "/stock/:sku",
+      "response": {
+        "json": {
+          "sku": "{{params.sku}}",
+          "available": true
+        }
+      }
+    }
+  ]
+}

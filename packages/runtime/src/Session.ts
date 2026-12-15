@@ -16,7 +16,9 @@ import {
   Listeners,
   ServerClosed,
   type Register,
-  type RuleData,
+  type Start,
+  Started,
+  PortInUse,
   type Port,
   type Registration,
   type Stop,
@@ -34,6 +36,7 @@ interface Entry {
 export class Session extends Context.Service<
   Session,
   {
+    readonly start: (input: Start) => Effect.Effect<Started, StubdError>;
     readonly register: (
       input: Register,
     ) => Effect.Effect<Registration, StubdError>;
@@ -63,13 +66,18 @@ export class Session extends Context.Service<
           ),
         );
 
-      const open = (port: Register["port"], rule: RuleData, ttlMs?: number) =>
+      const open = <A>(
+        port: Register["port"],
+        init: (server: Entry["server"]) => Effect.Effect<A, StubdError>,
+        ttlMs?: number,
+        fixture?: Start["fixture"],
+      ) =>
         Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
             const scope = yield* Scope.fork(parent);
             return yield* Effect.gen(function* () {
               const server = yield* restore(
-                makeServer(port).pipe(
+                makeServer(port, fixture).pipe(
                   Effect.provideService(Transport, transport),
                   Scope.provide(scope),
                 ),
@@ -82,7 +90,7 @@ export class Session extends Context.Service<
                     const lock = yield* RcMap.get(locks, server.port);
                     yield* restore(lock.takeScoped(1));
                   }
-                  const result = yield* server.register(rule);
+                  const result = yield* init(server);
                   // The timer belongs to the session so it can close the listener scope.
                   const expiry =
                     ttlMs === undefined
@@ -115,18 +123,51 @@ export class Session extends Context.Service<
         rule,
         ttlMs,
       }: Register) {
-        if (port === 0) return yield* open(port, rule, ttlMs);
+        if (port === 0)
+          return yield* open(port, (s) => s.register(rule), ttlMs);
         return yield* locked(
           port,
           Effect.gen(function* () {
             const entry = HashMap.get(yield* Ref.get(listeners), port);
             if (Option.isSome(entry))
               return yield* entry.value.server.register(rule);
-            return yield* open(port, rule);
+            return yield* open(port, (s) => s.register(rule));
           }),
         );
       });
-      const retire = (port: Port, owner?: Scope.Closeable) =>
+      const start = Effect.fn("Session.start")(function* ({
+        port,
+        fixture,
+        ttlMs,
+      }: Start) {
+        const launch = open(
+          port,
+          (server) =>
+            Effect.gen(function* () {
+              if (!server.initialResult)
+                return yield* Effect.die("Missing initial fixture");
+              return Started.make({
+                port: server.port,
+                url: server.url,
+                owner: server.owner,
+                revision: server.initialResult.revision,
+                routes: server.initialResult.routes,
+              });
+            }),
+          ttlMs,
+          fixture,
+        );
+        if (port === 0) return yield* launch;
+        return yield* locked(
+          port,
+          Effect.gen(function* () {
+            if (HashMap.has(yield* Ref.get(listeners), port))
+              return yield* new PortInUse({ port });
+            return yield* launch;
+          }),
+        );
+      });
+      const retire = (port: Port, owner?: Scope.Closeable, token?: string) =>
         locked(
           port,
           Effect.uninterruptible(
@@ -134,6 +175,7 @@ export class Session extends Context.Service<
               const entry = HashMap.get(yield* Ref.get(listeners), port);
               if (
                 Option.isNone(entry) ||
+                (token !== undefined && entry.value.server.owner !== token) ||
                 (owner && entry.value.scope !== owner)
               )
                 return Disposal.make({ port, action: "absent" });
@@ -166,7 +208,8 @@ export class Session extends Context.Service<
         listener,
         list,
         register,
-        stop: ({ port }: Stop) => retire(port),
+        start,
+        stop: ({ port, owner }: Stop) => retire(port, undefined, owner),
         empty: Effect.map(Ref.get(listeners), HashMap.isEmpty),
       });
     }),

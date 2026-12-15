@@ -1,0 +1,17 @@
+{
+  "$schema": "https://stubd.vercel.app/schemas/v1.json",
+  "version": 1,
+  "routes": [
+    {
+      "name": "users",
+      "method": "GET",
+      "path": "/users/:id",
+      "response": {
+        "json": {
+          "id": "{{params.id}}",
+          "name": "Alex"
+        }
+      }
+    }
+  ]
+}

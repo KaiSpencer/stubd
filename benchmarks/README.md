@@ -26,3 +26,10 @@ routes and concurrency 50. Each workload excludes warmup and reports throughput
 and nearest-rank p50/p95/p99 over 50 or 1,000 operations. History measures
 local filtered reads over captured JSON. Treat deltas as leads for repeated
 measurement given cache order, small samples and shared runner noise.
+
+## Fixture workloads
+
+Run `bun benchmarks/Fixtures.ts` to measure startup, unchanged reload, one
+edit, export and 100 templated HTTP requests for 10, 100 and 1,000 routes.
+This separate local harness requires the 0.2 fixture API. The comparison
+workflow also runs against earlier versions that lack those methods.

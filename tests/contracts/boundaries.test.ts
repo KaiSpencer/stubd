@@ -171,6 +171,12 @@ testEffect(
   "application operations reject invalid commands before dispatch and preserve domain failures",
   Layer.succeed(DaemonClient)({
     inspect: {
+      start: () => Effect.die("unexpected"),
+      apply: () => Effect.die("unexpected"),
+      reset: () => Effect.die("unexpected"),
+      remove: () => Effect.die("unexpected"),
+      export: () => Effect.die("unexpected"),
+
       list: () => Effect.die("unexpected"),
       rules: () => Effect.die("unexpected"),
       requests: () => Effect.die("unexpected"),

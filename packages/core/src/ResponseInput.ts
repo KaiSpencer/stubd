@@ -56,10 +56,12 @@ export const validResponse = S.makeFilter(responseIssue, {
 });
 
 export type ResponseOptions = Step & {
+  readonly template?: boolean;
   readonly next?: readonly [Step, ...Step[]];
 };
 export const RouteResponse = S.Struct({
   ...ResponseBody.fields,
+  template: S.optionalKey(S.Boolean),
   next: S.optionalKey(S.NonEmptyArray(ResponseBody.check(validResponse))),
 });
 export type RouteResponse = typeof RouteResponse.Type;

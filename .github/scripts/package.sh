@@ -8,7 +8,7 @@ tar -xOf "$archive" package/package.json | jq -e --arg version "$version" --arg 
   .name == "stubd" and .version == $version and
   .gitHead == $head and
   .private != true and .publishConfig.access == "public" and
-  .type == "module" and (.exports | keys) == [".", "./effect"] and
+  .type == "module" and (.exports | keys) == [".", "./effect", "./fixture", "./schema.json"] and
   .dependencies == {
     effect: $catalog.effect,
     "@effect/platform-bun": $catalog["@effect/platform-bun"],
@@ -23,7 +23,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C
 {
-  printf 'package/%s\n' package.json README.md LICENSE THIRD_PARTY_NOTICES.txt cli.js {node,bun}/{index,effect}.js
+  printf 'package/%s\n' package.json README.md LICENSE THIRD_PARTY_NOTICES.txt cli.js schema.json {node,bun}/{index,effect,fixture}.js
   bun -e 'import { publicDeclarations } from "./scripts/Build";
     for (const file of publicDeclarations("dist/decl/packages"))
       console.log("package/types/" + file)'
@@ -31,6 +31,7 @@ export LC_ALL=C
 tar -tzf "$archive" | sort > "$tmp/actual"
 diff -u "$tmp/expected" "$tmp/actual"
 
+tar -xOf "$archive" package/schema.json | cmp - apps/docs/public/schemas/v1.json
 packed=$(wc -c < "$archive")
 unpacked=$(tar -xOf "$archive" | wc -c)
 printf 'stubd.tgz contains %d files, %d bytes packed, %d bytes unpacked\n' \

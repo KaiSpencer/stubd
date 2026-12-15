@@ -14,5 +14,5 @@ export const responseSteps = (behavior: Behavior) => {
     if (cursor + 1 < responses.length) cursor++;
     return response;
   };
-  return { responses, peek, reserve };
+  return { responses, peek, reserve, index: () => cursor };
 };

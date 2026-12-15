@@ -132,6 +132,7 @@ export async function buildPackage(dir: string) {
         type: "module",
         files: [
           "cli.js",
+          "schema.json",
           "THIRD_PARTY_NOTICES.txt",
           "node/*.js",
           "types/**/*.d.ts",
@@ -139,7 +140,12 @@ export async function buildPackage(dir: string) {
         ],
         bin: { stubd: "./cli.js" },
 
-        exports: { ".": entry("index"), "./effect": entry("effect") },
+        exports: {
+          ".": entry("index"),
+          "./effect": entry("effect"),
+          "./fixture": entry("fixture"),
+          "./schema.json": "./schema.json",
+        },
         dependencies: {
           effect: catalog.effect,
           "@effect/platform-bun": catalog["@effect/platform-bun"],
@@ -150,6 +156,7 @@ export async function buildPackage(dir: string) {
       2,
     ),
   );
+  copyFileSync("apps/docs/public/schemas/v1.json", out + "/schema.json");
   copyFileSync(
     "packages/stubd/THIRD_PARTY_NOTICES.txt",
     out + "/THIRD_PARTY_NOTICES.txt",

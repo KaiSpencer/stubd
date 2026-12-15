@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { RpcClient, RpcSerialization, RpcServer } from "effect/rpc";
-import { Api } from "@stubd/core";
+import { Api, ServerClosed } from "@stubd/core";
 import { Session } from "./Session";
 
 export const host = Effect.gen(function* () {
@@ -10,10 +10,27 @@ export const host = Effect.gen(function* () {
       Layer.merge(
         Api.toLayer({
           register: session.register,
+          start: session.start,
+          apply: ({ port, fixture, owner, ...options }) =>
+            Effect.flatMap(session.listener(port), (s) =>
+              owner !== undefined && s.owner !== owner
+                ? Effect.fail(new ServerClosed())
+                : s.apply(fixture, options),
+            ),
+          remove: ({ port, ...selector }) =>
+            Effect.flatMap(session.listener(port), (s) => s.remove(selector)),
+          reset: ({ port, ...selector }) =>
+            Effect.flatMap(session.listener(port), (s) => s.reset(selector)),
+          export: ({ port }) =>
+            Effect.flatMap(session.listener(port), (s) => s.export),
           stop: session.stop,
           list: () => session.list,
-          rules: ({ port }) =>
-            Effect.flatMap(session.listener(port), (s) => s.rules),
+          rules: ({ port, owner }) =>
+            Effect.flatMap(session.listener(port), (s) =>
+              owner !== undefined && s.owner !== owner
+                ? Effect.fail(new ServerClosed())
+                : s.rules,
+            ),
           clear: ({ port }) =>
             Effect.flatMap(session.listener(port), (s) => s.clear),
           capture: ({ port, ...input }) =>

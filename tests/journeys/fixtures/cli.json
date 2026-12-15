@@ -12,6 +12,7 @@
   },
   "rules": {
     "_tag": "Rules",
+    "revision": 1,
     "rules": [
       {
         "method": "GET",

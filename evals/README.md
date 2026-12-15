@@ -15,3 +15,7 @@ bun scripts/Discovery.ts /tmp/trials.json
 5. Compare the cumulative counts out of five within each group across dates. Repeat whole batches for variance. Report model or permission changes. These small samples track discovery and execution separately from website referrals or npm downloads.
 
 For a separate activation check install the plugin, repeat the same prompts and note whether the skill loads. Keep these results out of the organic baseline.
+
+## Fixture activation check
+
+In a separate disposable checkout give the agent a sample client that reads INVENTORY_URL, posts a product ID to /orders and incorrectly aborts on 503. Ask it to make the integration test pass and leave a reusable stubd fixture. Require a failure on the first attempt and a successful JSON response containing the posted ID on the second. Check the fixture with validate, run the client twice from fresh listeners, verify exactly two POSTs and zero unmatched calls per run, and confirm both listeners close. Record the first failing assertion and the changes made. Keep this task separate from organic discovery scores.

@@ -29,6 +29,7 @@ export const addressed = { ...common, address: Argument.String("target") };
 export const routeArgs = {
   address: Argument.String("target"),
   ...matchFlags,
+  template: Flag.Boolean("template").pipe(Flag.withDefault(false)),
   priority: Flag.String("priority").pipe(Flag.optional),
   text: Flag.String("text").pipe(Flag.optional),
   json: Flag.String("json").pipe(Flag.optional),
@@ -141,6 +142,7 @@ export const routeInput = Effect.fnUntraced(function* (
   const status = yield* parseFlag(o.status, parseStatus, "status");
   return {
     ...input,
+    ...(o.template ? { template: true } : {}),
     ...(o.next.length
       ? {
           next: yield* Effect.forEach(o.next, (v) =>
