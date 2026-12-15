@@ -46,9 +46,13 @@ test("a failed SDK install reports once and releases the shared project", () => 
       timeout: 15000,
     },
   );
-  const output = result.stderr.toString() + result.stdout.toString();
+  const output = Bun.stripANSI(
+    result.stderr.toString() + result.stdout.toString(),
+  );
   expect(result.exitCode).toBe(1);
-  expect(output.match(/npm exited with 42/g)).toHaveLength(1);
+  // GitHub Actions repeats the diagnostic in an ::error annotation.
+  expect(output).toContain("npm exited with 42");
+  expect(output).toMatch(/^ +1 fail$/m);
   const project = readFileSync(attempts, "utf8").trim();
   expect(project).toMatch(/^.*stubd-consumer-sdk-[^/\n]+$/);
   expect(existsSync(project)).toBe(false);
