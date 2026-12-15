@@ -93,9 +93,18 @@ if any job fails, is cancelled or is skipped. Reproduce the full suite with
 | Documentation | `bun run docs:build` |
 
 Keep the tasks in the Verify workflow aligned with the root `verify` script.
-The package job runs up to three isolated consumer projects concurrently on
-one runner. Jest finishes its standalone tests before the combined type check
-adds the other runners to its install. Jobs that exercise all consumers share
+The package job runs the SDK and integration suites in two Bun test workers,
+each running up to two cases concurrently. Effect scopes own the temporary
+projects and child processes. SDK cases share one installation acquired in
+`beforeAll`, so an install failure is reported once. Each integration installs
+its own peers. Jest finishes its standalone tests before the combined type
+check adds the other runners to its install.
+
+After `bun run build:local`, use `bun test --aot ./tests/artifacts/Sdk.ts -t 'SDK types'`
+to rerun a single SDK case or `bun scripts/TestArtifacts.ts --integrations pinned jest`
+to check one runner.
+
+Jobs that exercise all consumers share
 a separate download cache so a workspace-only install cannot save an incomplete
 entry first. Every run still installs the current tarball into fresh directories.
 
