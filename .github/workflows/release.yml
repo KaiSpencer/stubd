@@ -60,7 +60,21 @@ jobs:
   package:
     needs: candidate
     if: needs.candidate.outputs.release == 'true'
-    uses: ./.github/workflows/compatibility.yml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun run build:local
+      - run: bun run test:artifacts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stubd
+          path: dist/stubd.tgz
+          if-no-files-found: error
+          retention-days: 7
 
   stage:
     needs: package

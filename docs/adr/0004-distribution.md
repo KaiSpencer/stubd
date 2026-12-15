@@ -27,6 +27,6 @@ executable separately.
 Stage the verified tarball without rebuilding it. Staging leaves publication
 pending until a maintainer checks the artifact checksum and approves it.
 
-See the [build](../../scripts/Build.ts), [consumer checks](../../scripts/Verify.ts),
+See the [build](../../scripts/Build.ts), [consumer checks](../../scripts/TestArtifacts.ts),
 [release workflow](../../.github/workflows/release.yml) and
 [release procedure](../../CONTRIBUTING.md#releases).

@@ -33,14 +33,18 @@
     "update:effect": "bun scripts/UpdateEffect.ts",
     "dev": "bun apps/cli/src/main.ts",
     "version:release": "changeset version && bun install --lockfile-only",
-    "verify": "bun scripts/Verify.ts",
-    "verify:changed": "bun scripts/Verify.ts --changed",
+    "verify": "bun run format:check && bun run lint && bun run typecheck && bun run test && bun run build:local && bun run test:artifacts && bun run docs:build",
+    "format:check": "bun fmt --check packages apps tests scripts benchmarks examples package.json tsconfig.json tsconfig.base.json .vscode/settings.json",
+    "lint": "bun lint --type-aware --max-warnings=0 packages apps tests scripts benchmarks examples",
+    "typecheck": "bun run check:effect && sh -ec 'for project in apps/*/tsconfig.json packages/*/tsconfig.json; do bun check -p \"$project\"; done'",
+    "test": "bun run test:unit && bun test --concurrent --max-concurrency=4 ./tests/journeys && bash .github/scripts/test-release.sh",
+    "test:unit": "bun test --path-ignore-patterns='**/repos/**' --path-ignore-patterns='**/dist/**' --path-ignore-patterns='tests/journeys/**' ./tests",
+    "test:artifacts": "bash .github/scripts/package.sh && bun scripts/TestArtifacts.ts",
     "build:local": "bun scripts/Build.ts",
-    "test:unit": "bun scripts/Verify.ts --stage=unit",
     "test:e2e": "bun scripts/E2E.ts",
     "bench": "bun benchmarks/Smoke.ts",
     "docs": "bun run --cwd apps/docs dev",
-    "docs:build": "bun run --cwd apps/docs build"
+    "docs:build": "bun run --cwd apps/docs build && bun scripts/CheckDocs.ts"
   },
   "overrides": {
     "toml": "5.0.1"
