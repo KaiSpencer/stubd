@@ -1,0 +1,41 @@
+{
+  "request": {
+    "_tag": "Request",
+    "id": 0,
+    "tag": "register",
+    "payload": {
+      "port": 0,
+      "rule": {
+        "match": {
+          "_tag": "Exact",
+          "method": "GET",
+          "path": "/x",
+          "options": {}
+        },
+        "behavior": {
+          "_tag": "Static",
+          "response": {
+            "status": 200,
+            "headers": {
+              "content-type": "text/plain; charset=utf-8"
+            },
+            "body": {
+              "_tag": "Text",
+              "text": "ok"
+            }
+          }
+        }
+      }
+    },
+    "traceId": "<trace>",
+    "spanId": "<span>",
+    "sampled": true,
+    "headers": []
+  },
+  "error": {
+    "_tag": "OutcomeUnknown",
+    "code": "OUTCOME_UNKNOWN",
+    "message": "The daemon reply was lost or invalid. The outcome is unknown.",
+    "suggestion": "Check the session before retrying. Repeating a port-zero request may allocate a second listener."
+  }
+}

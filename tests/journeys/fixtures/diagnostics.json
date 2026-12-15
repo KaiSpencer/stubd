@@ -1,0 +1,50 @@
+{
+  "command": {
+    "_tag": "InvalidCommand",
+    "code": "INVALID_COMMAND",
+    "message": "Specify --text, --json or --status for an empty response.",
+    "suggestion": "Run stubd --help"
+  },
+  "target": {
+    "_tag": "InvalidTarget",
+    "code": "INVALID_TARGET",
+    "issues": [
+      {
+        "code": "INVALID_FIELD",
+        "path": ["path"],
+        "message": "an exact URL path without dot segments or a second leading slash",
+        "suggestion": "Check the input against stubd describe."
+      }
+    ],
+    "message": "Invalid listener, HTTP route or response.",
+    "suggestion": "Check the field issues and run stubd describe for valid inputs."
+  },
+  "mcp": {
+    "_meta": {
+      "website.effect/toolError": {
+        "kind": "failure",
+        "tag": "InvalidTarget"
+      }
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": {
+          "_tag": "InvalidTarget",
+          "code": "INVALID_TARGET",
+          "issues": [
+            {
+              "code": "BODY_NOT_ALLOWED",
+              "path": ["json"],
+              "message": "HEAD and HTTP 204, 205 and 304 require an empty response.",
+              "suggestion": "Remove the body or change the method or status."
+            }
+          ],
+          "message": "Invalid listener, HTTP route or response.",
+          "suggestion": "Check the field issues and run stubd describe for valid inputs."
+        }
+      }
+    ],
+    "isError": true
+  }
+}
