@@ -24,7 +24,7 @@ also needs Git, Bash, jq, tar, npm and Node with TypeScript stripping and async 
 
 ## Lint and editor checks
 
-Use `bun run format:check`, `bun run lint` and `bun run typecheck` to run
+Use `bun run format:check`, `bun run lint:check` and `bun run typecheck` to run
 the corresponding parts of verification separately. `bun run check:effect` runs
 the Effect compiler alone. Keep `@effect/tsgo` compatible with the pinned
 TypeScript version. The root project checks the example against the workspace
