@@ -69,7 +69,8 @@ Renovate groups the compiler plugin separately. Keep Bun updates manual.
 
 ## Running contracts
 
-Bun discovers and runs every test. Use these commands from the repository root.
+Keep fast tests in `tests/contracts` or `tests/e2e` and process tests in
+`tests/journeys`. Run these commands from the repository root.
 
 | Command | What it exercises |
 | --- | --- |

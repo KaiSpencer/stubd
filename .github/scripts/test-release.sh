@@ -7,20 +7,15 @@ cd "$tmp"
 git init -q
 git config user.name CI
 git config user.email ci@example.invalid
-commit() {
-  mkdir -p "$(dirname "$1")"
-  echo "${2:-change}" >> "$1"
-  git add -- "$1"
-  git commit --no-gpg-sign -qm fixture
-}
-
 manifest=packages/stubd/package.json
-commit "$manifest" '{"version":"1.0.0"}'
+mkdir -p packages/stubd .changeset bin
+echo '{"version":"1.0.0"}' > "$manifest"
+git add "$manifest"
+git commit --no-gpg-sign -qm fixture
 base=$(git rev-parse HEAD)
-commit .changeset/entry.md
+touch .changeset/entry.md
 
 # Never access the registry or repository APIs from fixtures.
-mkdir bin
 cat > bin/curl <<'MOCK'
 #!/bin/sh
 echo "${STATUS:?}"
