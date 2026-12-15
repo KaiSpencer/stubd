@@ -49,6 +49,13 @@ for (const cancel of [false, true]) {
       yield* (yield* history.begin).append(row, live);
       if (!cancel) yield* Fiber.join(waiter);
       yield* observe("record");
+      const result = yield* Effect.result(
+        history.requests({
+          headers: { "x-required": "yes" },
+          query: { mode: "test" },
+        }),
+      );
+      run.observe("filter", { incomplete: result._tag === "Failure" });
       run.check();
     }),
   );

@@ -23,7 +23,7 @@ export async function failedCommand(
       if (outcome !== "timeout") request.socket.destroy();
     });
   });
-  const version = outcome === "incompatible" ? 5 : 6;
+  const version = outcome === "incompatible" ? 6 : 7;
   server.listen(`${socketDir}/v${version}-${cli.session}.sock`);
   await once(server, "listening");
   try {

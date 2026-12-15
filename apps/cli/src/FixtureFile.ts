@@ -41,7 +41,7 @@ export const display = (
               r.method,
               r.path,
               [r.response, ...(r.response.next ?? [])]
-                .map((s) => s.status ?? 200)
+                .map((s) => s.fault ?? s.status ?? 200)
                 .join(" → "),
               r.name ?? "",
             ]

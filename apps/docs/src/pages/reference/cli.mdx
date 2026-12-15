@@ -158,3 +158,16 @@ Use `--template` to opt into interpolation on single-route commands.
 ```sh
 npx stubd get :3001/users/:id --template --json '{"id":"{{params.id}}"}'
 ```
+
+## Recovery and diagnosis
+
+```sh
+npx stubd post :2222/login --status 204 --set-state ready
+npx stubd get :2222/events --state ready --fault reset --then '{"stream":{"chunks":["hello","done"],"sse":true}}'
+npx stubd explain :2222 --unmatched --format json
+npx stubd check :2222 --strict --format json
+```
+
+Use `--stream '{"chunks":["a","b"],"intervalMs":100,"interrupt":true}'` to interrupt a streamed response. The same response fields work in `--then`. See [recovery and order](/guides/fixtures#test-recovery-and-order) for state, fault and retry semantics.
+
+`explain` accepts request filters. It reports request IDs, winners, rejected conditions and suggestions without printing captured headers, query values, paths or bodies. `check` evaluates live fixture expectations. Use [import-openapi and lint](/guides/fixtures#import-and-lint) to create and review fixtures offline.

@@ -4,7 +4,7 @@ import * as Response from "./Response.js";
 import * as Rule from "./Rule.js";
 import { Schema as S } from "effect";
 import {
-  Expectation,
+  Count,
   RuleId,
   Conditions,
   validConditions,
@@ -24,6 +24,7 @@ export * from "./ResponseInput.js";
 export * from "./RuleData.js";
 export * from "./Errors.js";
 export * from "./Fixture.js";
+export * from "./RunReport.js";
 import { template as parseTemplate } from "./Template.js";
 export {
   randomUuid,
@@ -178,7 +179,7 @@ export type RequestFilter = Omit<typeof Filter.Type, "path"> & {
 };
 export const Verify = S.Struct({
   ...Filter.fields,
-  times: Expectation.fields.times,
+  times: Count,
 }).check(validConditions);
 export const Wait = S.Struct({
   ...Filter.fields,
@@ -242,3 +243,44 @@ export type Rules = typeof Rules.Type;
 export type Verified = typeof Verified.Type;
 export type Cleared = typeof Cleared.Type;
 export type Capturing = typeof Capturing.Type;
+export * from "./FixtureTools.js";
+
+export const Explanation = S.TaggedStruct("Explanation", {
+  dropped: S.Int,
+  requests: S.Array(
+    S.Struct({
+      id: S.Int,
+      method: S.String,
+      status: S.Int,
+      winner: S.optionalKey(S.String),
+      reasons: S.Array(S.String),
+      suggestion: S.String,
+    }),
+  ),
+});
+export type Explanation = typeof Explanation.Type;
+export function explainHistory(history: History) {
+  return Explanation.make({
+    dropped: history.dropped,
+    requests: history.requests.map((r) => {
+      const reasons = r.explanations ?? [];
+      const suggestion = reasons.some((x) => x.includes("No rule"))
+        ? "Check the HTTP method and path with stubd rules."
+        : reasons.some((x) => x.includes("state mismatch"))
+          ? "Check the preceding state transition or reset the scenario."
+          : reasons.some((x) => x.includes("TEMPLATE_"))
+            ? "Check template references and the request fields they read."
+            : reasons.length
+              ? "Compare the rejected fields with the intended rule and check priority."
+              : "The winning rule matched without earlier rejections.";
+      return {
+        id: r.id,
+        method: r.method,
+        status: r.status,
+        ...(r.ruleId ? { winner: r.ruleId } : {}),
+        reasons,
+        suggestion,
+      };
+    }),
+  });
+}

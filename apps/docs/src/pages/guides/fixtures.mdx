@@ -69,7 +69,7 @@ stubd: PASS unmatched requests: expected 0, received 0
 - Only the winning route counts. A fallback on the same path cannot satisfy a more specific route. A configured 404 still counts as matched.
 - Add `--strict` to fail on any unmatched request. It works independently of route expectations. Use a positive count to catch a client that never contacted the mock.
 - Counts span the whole run, even beyond the 100-request history limit. Wait for background work before the child exits. Assert the application result in the child.
-- In text mode, checks print to stderr and leave child stdout alone. A nonzero child exit code takes precedence. Only `stubd run` automatically checks fixture expectations. Other fixture operations preserve them for export.
+- In text mode, checks print to stderr and leave child stdout alone. A nonzero child exit code takes precedence. Use `stubd check :2222` to evaluate these expectations on a live listener.
 
 If a route falls short, stubd can show why it rejected a request for the same method and path. It checks up to five candidates per request and skips requests that satisfied another route’s expected count. For example, `Header mismatch: x-attempt` identifies the field without printing its value. This is a clue, not proof that the request was intended for this route.
 
@@ -179,4 +179,63 @@ Use `Fixture.decode` for parsed external JSON and `Fixture.encode` to serialize.
 
 ## Upgrade from 0.1
 
-Use your previous CLI to stop existing listeners before switching to daemon protocol v6, or start a fresh session with `--session`. Fixture version 1 is independent of the daemon protocol.
+Use your previous CLI to stop existing listeners before switching to daemon protocol v7, or start a fresh session with `--session`. Fixture version 1 is independent of the daemon protocol.
+
+## Test recovery and order
+
+Save this as `recovery.json`. A login changes the listener's state. The first authorized download drops the connection. A retry returns two server-sent events.
+
+```json
+{
+  "version": 1,
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/login",
+      "name": "login",
+      "response": { "status": 204, "setState": "ready" },
+      "expect": { "times": 1 }
+    },
+    {
+      "method": "GET",
+      "path": "/download",
+      "match": { "state": "ready" },
+      "response": {
+        "fault": "drop",
+        "next": [
+          {
+            "stream": {
+              "chunks": ["hello", "done"],
+              "intervalMs": 50,
+              "sse": true
+            }
+          }
+        ]
+      },
+      "expect": { "after": "login", "times": 2, "backoffMs": [100] }
+    }
+  ]
+}
+```
+
+Run `npx stubd run recovery.json --strict --env API_URL -- npm test`. A download before login misses the state condition and fails strict mode. For a long-lived listener, run `npx stubd check :2222 --strict` after your client exits. Both commands report failed checks with exit code 2 when the child, if any, succeeded.
+
+- Each listener has one state label, initially `initial`. A winning step sets it immediately when reserved, even if the client later disconnects. All clients and path parameters share it. A full reset returns to `initial`. Targeted resets only rewind sequences. Applying definitions preserves state.
+- `after` requires an earlier match of a named route. Order follows matching decisions. Unrelated requests can occur between them. Use distinct named routes for each stage.
+- Choose `times` for an exact count or `maxRetries` to require an initial call and cap additional attempts. With `maxRetries: 2`, one to three calls pass.
+- `backoffMs: [100, 200]` requires at least 100 ms before retry one and 200 ms before each later retry. The clock starts after mock latency, when stubd is ready to send headers or disconnect, and stops at the next request's arrival. It excludes the next upload and counts network transit and stream time. Overlapping attempts fail. Set the expected delay explicitly for a `Retry-After` test. A server cannot observe when the client finishes reading.
+- `check` uses counters independent of the 100-row history. Applying a fixture, removing a route or clearing history starts a new check window. Use `reset --clear` to rewind sequences and state too.
+- `fault: "drop"` destroys the connection before headers. `"reset"` requests a TCP reset and falls back to a close where unavailable. Clients may report both alike or automatically retry. History uses status 0 for these faults.
+- `stream.chunks` takes 1–1,000 nonempty literal strings. The first is immediate after any response delay. `intervalMs` spaces subsequent writes. Clients can combine writes. Set `sse` for multiline data framing and the default `text/event-stream` content type. Set `interrupt` to break the connection after the last chunk instead of finishing the body. Choose one of text, JSON, stream or fault per step.
+
+## Import and lint
+
+```sh
+npx stubd import-openapi openapi.json > api.stubd.json
+npx stubd lint api.stubd.json
+npx stubd validate api.stubd.json
+```
+
+Import reads OpenAPI 3 JSON offline. It converts whole-segment path parameters, prefers an explicit success response, then `2XX`, then the lowest other 200–599 status, then `default`. It uses 200 for `2XX` and `default`. It prefers JSON or +json and supports plain text. It copies a media example, the first named example or a schema example, default, constant or enum value. With no supported example it emits a status only. Local response, example and schema object references are supported. External documents are never fetched. Templates are off so example braces remain literal. Review the output before sharing it. Examples can contain sensitive values.
+
+Lint reports route indexes for higher-ranked rules that cover another path with equal or fewer conditions, unreachable states, impossible order dependencies and excess backoff entries. It exits 2 for findings. It is a conservative check and does not simulate every possible request or sequence.

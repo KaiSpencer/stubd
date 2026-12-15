@@ -1,9 +1,16 @@
-import { Initial, strict, invalid } from "#model";
+import {
+  explainHistory,
+  type Explanation,
+  Initial,
+  strict,
+  invalid,
+} from "#model";
 import { Effect, Schema, type Scope } from "effect";
 import { makeServer } from "@stubd/runtime";
 import { platform } from "#platform";
 
 import type {
+  RunReport,
   ApplyOptions,
   Applied,
   Removed,
@@ -42,6 +49,10 @@ export type {
 
 import { routes, type Routes } from "./Routes.js";
 export interface Server extends Routes<Effect.Effect<Registration, RuleError>> {
+  readonly explain: (
+    filter?: RequestFilter,
+  ) => Effect.Effect<Explanation, RuleError | HistoryIncomplete>;
+  readonly check: (strict?: boolean) => Effect.Effect<RunReport, ServerClosed>;
   readonly requests: (
     filter?: RequestFilter,
   ) => Effect.Effect<readonly RecordedRequest[], RuleError | HistoryIncomplete>;
@@ -96,6 +107,7 @@ export const Stubd: {
           export: dump,
           route,
           use,
+          check,
           requests,
           verify,
           waitFor,
@@ -103,6 +115,9 @@ export const Stubd: {
           clear,
           rules,
         }) => ({
+          check,
+          explain: (filter?: RequestFilter) =>
+            Effect.map(requests({ ...filter, explain: true }), explainHistory),
           requests: (filter?: RequestFilter) =>
             Effect.map(requests(filter), (h) => h.requests),
           apply,

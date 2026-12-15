@@ -1,6 +1,7 @@
-import { Effect, Schema, Scope } from "effect";
+import { Clock, Effect, Schema, Scope } from "effect";
 import * as Engine from "@stubd/core/engine";
 import {
+  counters,
   randomUuid,
   ApplyInput,
   Applied,
@@ -32,7 +33,7 @@ import {
   type RouteResponse,
 } from "@stubd/core";
 import { makeHistory } from "./History";
-import { httpAdapter, type ObserveRequest } from "./HttpAdapter";
+import { httpAdapter } from "./HttpAdapter";
 import { Transport } from "./Transport";
 
 const occupied = Schema.is(
@@ -41,12 +42,11 @@ const occupied = Schema.is(
 export const makeServer = Effect.fn("Server.make")(function* (
   requested = 0,
   initial?: FixtureData,
-  observe?: ObserveRequest,
 ) {
   const input = yield* Schema.decodeUnknownEffect(RequestedPort)(
     requested,
   ).pipe(Effect.mapError(invalid));
-  const { listen } = yield* Transport;
+  const { listen, disconnect } = yield* Transport;
   const server = yield* listen(input).pipe(
     Effect.mapError((e) =>
       occupied(e.cause)
@@ -64,6 +64,25 @@ export const makeServer = Effect.fn("Server.make")(function* (
   const serving = yield* Scope.fork(yield* Effect.scope);
   const engine = yield* Engine.make;
   const history = yield* makeHistory;
+  const clock = yield* Clock.Clock;
+  let checks = counters({ version: 1, routes: [] }, true, clock);
+  const restart = Effect.gen(function* () {
+    const { rules, ids } = yield* engine.definitions.pipe(
+      Effect.mapError(() => new ServerClosed()),
+    );
+    checks = counters(
+      { version: 1, routes: rules.map(exportRoute) },
+      true,
+      clock,
+    );
+    ids.forEach((id, index) => checks.register(index, id));
+  });
+  const clear = Effect.tap(history.clear, () => restart);
+  const check = (strictMode = false) =>
+    Effect.map(
+      engine.definitions.pipe(Effect.mapError(() => new ServerClosed())),
+      () => checks.report(0, strictMode),
+    );
   const closed = () => new ServerClosed();
   const owner = yield* randomUuid;
   const apply = Effect.fn("Server.apply")(function* (
@@ -102,6 +121,7 @@ export const makeServer = Effect.fn("Server.make")(function* (
       .pipe(Effect.mapError(closed));
     if (typeof outcome === "string")
       return yield* invalidField(outcome, "routes");
+    yield* restart;
     return Applied.make(outcome);
   });
   const initialResult = initial
@@ -116,6 +136,7 @@ export const makeServer = Effect.fn("Server.make")(function* (
       .edit(selector, true)
       .pipe(Effect.mapError(closed));
     if (!result) return yield* invalidField("RULE_NOT_FOUND", "ruleId");
+    yield* restart;
     return Removed.make({ revision: result.revision, ruleId: result.ruleId });
   });
   const reset = Effect.fn("Server.reset")(function* (raw: ResetInput = {}) {
@@ -127,7 +148,7 @@ export const makeServer = Effect.fn("Server.make")(function* (
       .edit(selector, false)
       .pipe(Effect.mapError(closed));
     if (!result) return yield* invalidField("RULE_NOT_FOUND", "ruleId");
-    if (selector.clear) yield* history.clear;
+    if (selector.clear) yield* clear;
     return Reset.make(result);
   });
   const dump = Effect.gen(function* () {
@@ -144,7 +165,9 @@ export const makeServer = Effect.fn("Server.make")(function* (
     ).pipe(Effect.mapError(invalid));
   });
   yield* server
-    .serve(httpAdapter(engine.resolve, history, observe))
+    .serve(
+      httpAdapter(engine.resolve, history, () => checks.observe, disconnect),
+    )
     .pipe(Scope.provide(serving));
   const register = Effect.fnUntraced(function* (rule: Engine.RuleData) {
     const { action, ruleId } = yield* engine
@@ -174,12 +197,15 @@ export const makeServer = Effect.fn("Server.make")(function* (
     Effect.mapError(() => new ServerClosed()),
     Effect.map((rules) => Rules.make(rules)),
   );
-  const { requests, verify, waitFor, clear, capture } = history;
+  const { requests, verify, waitFor, capture } = history;
   return {
     port,
     url,
     owner,
     initialResult,
+    report: (code: number, strictMode: boolean) =>
+      checks.report(code, strictMode),
+    check,
     apply,
     remove,
     reset,

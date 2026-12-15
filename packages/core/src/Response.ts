@@ -6,6 +6,9 @@ const input = ResponseBody.check(validResponse);
 export const from = (options: ResponseBody) => {
   const {
     delayMs,
+    stream,
+    fault,
+    setState,
     text,
     json,
     status = 200,
@@ -21,6 +24,9 @@ export const from = (options: ResponseBody) => {
     status,
     headers,
     body,
+    ...(stream ? { stream } : {}),
+    ...(fault ? { fault } : {}),
+    ...(setState ? { setState } : {}),
     ...(delayMs === undefined ? {} : { delayMs }),
   });
 };

@@ -143,3 +143,5 @@ Use `match.jsonExact` for exact JSON. For `requests`, `verify` and `waitFor`, pu
 Call `validate` with a [fixture](/guides/fixtures) object. Pass that object as `fixture` to `start` with `port: 0`. Keep the returned port for verification and cleanup. MCP tools accept data directly and never open fixture paths.
 
 Use `apply` with the port and fixture to replace rules. Set `mode` to `merge` to preserve unrelated routes. Use `reset` to restart sequences, `remove` with a name or ruleId to delete one route, and `export` to retrieve the definitions. Review configured secrets before saving exports.
+
+For recovery tests, call `importOpenApi` with an OpenAPI 3 JSON object or `lint` with a fixture. Use `check` with the listener port and optional `strict: true` after running the client. Inspect the report's `exitCode` even when the MCP tool call succeeds. Use `explain` with the port and optional request filters to diagnose rejected candidates. See [recovery and order](/guides/fixtures#test-recovery-and-order).

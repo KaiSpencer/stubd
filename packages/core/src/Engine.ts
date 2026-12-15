@@ -69,6 +69,7 @@ export const make = Effect.gen(function* () {
   let sequence = 0,
     revision = 0;
   let title: string | undefined;
+  let scenario = { value: "initial" };
   yield* Effect.addFinalizer(() => Ref.set(state, Option.none()));
   const resolve: Resolve = Effect.fnUntraced(function* (
     request: RequestView,
@@ -76,6 +77,7 @@ export const make = Effect.gen(function* () {
     trace?: Trace,
   ) {
     const rules = yield* Ref.get(state);
+    const active = scenario;
     if (Option.isNone(rules)) return yield* new EngineClosed();
     if (trace) trace.revision = revision;
     const path = request.target.split("?", 1)[0] ?? "";
@@ -83,11 +85,16 @@ export const make = Effect.gen(function* () {
     const headers = request.headers ?? {};
     let fields: Evidence = { headers };
     let body: Evidence | undefined;
-    for (const entry of entries) {
+    let index = 0;
+    while (index < entries.length) {
+      const entry = entries[index++];
+      if (!entry) break;
       const o = entry.conditions;
       if (o.query && !fields.query)
         fields = { headers, query: parseQuery(request.target) };
       let issue = entry.score ? checkFields(o, fields) : undefined;
+      if (!issue && o.state && o.state !== active.value)
+        issue = "Scenario state mismatch";
       if (!issue && needsJson(o)) {
         if (!isJsonType(headers["content-type"]))
           issue = "Expected JSON content type";
@@ -95,9 +102,20 @@ export const make = Effect.gen(function* () {
           if (!read)
             return yield* new BodyUnavailable({ reason: "unsupported" });
           if (!body) {
+            const before = active.value;
             body = yield* read;
             if (Option.isNone(yield* Ref.get(state)))
               return yield* new EngineClosed();
+            // A transition during the sole body read can make a higher-ranked
+            // candidate eligible. Recheck the pinned rules with the same body.
+            if (before !== active.value) {
+              index = 0;
+              if (trace) {
+                trace.explanations.length = 0;
+                if (trace.rejected) trace.rejected.length = 0;
+              }
+              continue;
+            }
           }
           if (!body.bodyKnown)
             return yield* new BodyUnavailable({ reason: "unavailable" });
@@ -109,6 +127,7 @@ export const make = Effect.gen(function* () {
         // Reserve the winning step synchronously after any lazy body read.
         const program = entry.programs?.[entry.steps.index()];
         const response = entry.steps.reserve();
+        if (response.setState) active.value = response.setState;
         if (program) {
           if (program.body && !body) {
             if (!read)
@@ -210,7 +229,7 @@ export const make = Effect.gen(function* () {
     rules: entries.map((entry) => ({
       method: entry.method,
       path: entry.path,
-      status: entry.steps.peek().status,
+      status: entry.steps.peek().fault ? 0 : entry.steps.peek().status,
       priority: entry.priority,
       ruleId: entry.ruleId,
       conditions: entry.summary,
@@ -220,6 +239,8 @@ export const make = Effect.gen(function* () {
   const definitions = Effect.map(snapshot, ({ entries, title }) => ({
     title,
     rules: entries.map((e) => e.rule),
+    ids: entries.map((e) => e.ruleId),
+    scenario: scenario.value,
   }));
   const key = (e: Entry) => JSON.stringify([e.bucket, e.identity]);
   const rebuild = (entries: Entry[]) => {
@@ -348,6 +369,8 @@ export const make = Effect.gen(function* () {
       }
       if (!count && (selector.name || selector.ruleId))
         return [undefined] as const;
+      if (!remove && !selector.name && !selector.ruleId)
+        scenario = { value: "initial" };
       return [{ count, ruleId, revision: ++revision }, rebuild(next)] as const;
     });
   return {

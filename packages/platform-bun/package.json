@@ -6,7 +6,7 @@
   "license": "MIT",
   "dependencies": {
     "effect": "catalog:",
-    "@stubd/runtime": "workspace:*",
+    "@stubd/platform-node": "workspace:*",
     "@effect/platform-bun": "catalog:"
   },
   "exports": {

@@ -1,3 +1,4 @@
+import { toIncomingMessage } from "@effect/platform-node/NodeHttpServerRequest";
 import { createServer } from "node:http";
 import { Effect, Layer } from "effect";
 import { Transport } from "@stubd/runtime";
@@ -20,6 +21,18 @@ const listen = Effect.fnUntraced(function* (options: Server.Options) {
   return server;
 });
 export const platform = Layer.succeed(Transport)({
+  disconnect(request, mode) {
+    const socket = toIncomingMessage(request).socket;
+    if (mode === "reset" && typeof socket.resetAndDestroy === "function") {
+      try {
+        socket.resetAndDestroy();
+        return;
+      } catch {
+        /* Some runtimes only support destroy. */
+      }
+    }
+    socket.destroy();
+  },
   listen: (port) => listen({ host: "127.0.0.1", port }),
 });
 export const ipcServer = (path: string) => listen({ path });

@@ -1,6 +1,7 @@
 import { Effect, Schema as S } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
+  RunReport,
   validRemove,
   validReset,
   Start,
@@ -155,6 +156,11 @@ export const fixtureOperations = {
   },
 };
 export const inspections = {
+  check: {
+    payload: S.Struct({ ...Stop.fields, strict: S.optionalKey(S.Boolean) }),
+    success: RunReport,
+    error: StubdError,
+  },
   list: {
     payload: S.Record(S.String, S.Never),
     success: Listeners,
@@ -205,6 +211,7 @@ export const Api = RpcGroup.make(
   Rpc.make("remove", operations.remove),
   Rpc.make("reset", operations.reset),
   Rpc.make("list", inspections.list),
+  Rpc.make("check", inspections.check),
   Rpc.make("rules", { ...inspections.rules, payload: Owned }),
   Rpc.make("clear", inspections.clear),
   Rpc.make("capture", inspections.capture),

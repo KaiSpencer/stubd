@@ -41,7 +41,11 @@ const compileFilter = (filter: typeof Filter.Type) => {
       bodyKnown: r.capture === "captured",
       ...(r.validJson && r.body !== undefined ? { json: r.body } : {}),
     };
-    const issue = checkFields(conditions, data) ?? checkBody(conditions, data);
+    const fields = checkFields(conditions, data);
+    if (fields && fields !== "unknown") return false;
+    const body = checkBody(conditions, data);
+    if (body && body !== "unknown") return false;
+    const issue = fields ?? body;
     return issue === "unknown" ? undefined : !issue;
   };
   const requiresBody = (row: Row, live: Evidence) =>

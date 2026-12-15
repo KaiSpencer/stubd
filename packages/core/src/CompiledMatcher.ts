@@ -50,6 +50,7 @@ export const compileMatcher = (match: Matcher) => {
   const summary = [
     ...Object.keys(conditions.query ?? {}).map((k) => "query." + label(k)),
     ...Object.keys(conditions.headers ?? {}).map((k) => "header." + k),
+    ...(conditions.state ? ["state"] : []),
     ...bodySummary(conditions),
   ];
   return {
@@ -61,7 +62,7 @@ export const compileMatcher = (match: Matcher) => {
     conditions,
     summary: Object.freeze(summary),
     priority,
-    score: weight(conditions),
+    score: weight(conditions) + Number(!!conditions.state),
   };
 };
 export type CompiledMatcher = ReturnType<typeof compileMatcher>;

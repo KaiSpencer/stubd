@@ -1,7 +1,10 @@
-import { Effect } from "effect";
+import type { Transport } from "./Transport";
+import { Clock, Effect, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   Decision,
+  chunkText,
+  HttpResponse,
   type Resolve,
   type Trace,
   maxExplanations,
@@ -10,30 +13,57 @@ import type { makeHistory } from "./History";
 import { inspectBody, readBody } from "./RequestBody";
 import { recordRequest } from "./RequestCapture";
 
-const empty = (status: number) => ({
-  response: HttpServerResponse.empty({ status }),
-  delayMs: 0,
-});
-
-// Only the standalone listener owns this miss policy.
+type Disconnect = NonNullable<Transport["Service"]["disconnect"]>;
+const empty = (status: number): HttpResponse =>
+  new HttpResponse({ status, headers: {}, body: { _tag: "Empty" } });
 const respond = Decision.match({
-  Respond: ({ response: { status, headers, content: body, delayMs = 0 } }) => ({
-    response:
-      body === null
-        ? HttpServerResponse.empty({ status, headers })
-        : HttpServerResponse.text(body, { status, headers }),
-    delayMs,
-  }),
+  Respond: ({ response }) => response,
   Unmatched: () => empty(404),
 });
-
-export type ObserveRequest = (trace: Trace, status: number) => void;
+const render = (
+  { status, headers, content, stream }: HttpResponse,
+  interrupt: () => void,
+) => {
+  if (!stream)
+    return content === null
+      ? HttpServerResponse.empty({ status, headers })
+      : HttpServerResponse.text(content, { status, headers });
+  const chunks = Stream.fromIterable(stream.chunks.entries()).pipe(
+    Stream.mapEffect(([i, chunk]) =>
+      Effect.as(
+        i && stream.intervalMs ? Effect.sleep(stream.intervalMs) : Effect.void,
+        chunkText(chunk, stream.sse),
+      ),
+    ),
+    Stream.encodeText,
+  );
+  const end = Stream.fromEffectDrain(
+    Effect.andThen(
+      Effect.sleep(stream.intervalMs || 1),
+      Effect.sync(interrupt),
+    ),
+  );
+  return HttpServerResponse.stream(
+    stream.interrupt ? Stream.concat(chunks, end) : chunks,
+    { status, headers },
+  );
+};
+export type ObserveRequest = (
+  trace: Trace,
+  status: number,
+  arrival: bigint,
+) => void | (() => void);
 export const httpAdapter = Effect.fnUntraced(function* (
   resolve: Resolve,
   history?: Effect.Success<typeof makeHistory>,
-  observe?: ObserveRequest,
+  currentObserver?: () => ObserveRequest,
+  disconnect?: Disconnect,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
+  // Pin the check window before reading the body. A clear or reload can
+  // replace the counters while the upload is pending.
+  const observe = currentObserver?.();
+  const arrival = yield* Clock.currentTimeNanos;
   const recording = history ? yield* history.begin : undefined;
   const trace: Trace = { explanations: [] };
   if (observe) trace.rejected = [];
@@ -41,7 +71,7 @@ export const httpAdapter = Effect.fnUntraced(function* (
   const read = yield* Effect.cached(readBody(request));
   const inspect = Effect.flatMap(read, inspectBody);
   const { method, headers, url: target } = request;
-  const { response, delayMs } = yield* resolve(
+  const response = yield* resolve(
     { method, target, headers },
     inspect,
     trace,
@@ -59,9 +89,19 @@ export const httpAdapter = Effect.fnUntraced(function* (
     }),
     Effect.catchTag("EngineClosed", () => Effect.succeed(empty(503))),
   );
-  observe?.(trace, response.status);
+  const ready = observe?.(trace, response.fault ? 0 : response.status, arrival);
   if (recording)
-    yield* recordRequest(recording, request, trace, response.status, read);
-  if (delayMs) yield* Effect.sleep(delayMs);
-  return response;
+    yield* recordRequest(
+      recording,
+      request,
+      trace,
+      response.fault ? 0 : response.status,
+      read,
+    );
+  if (response.delayMs) yield* Effect.sleep(response.delayMs);
+  ready?.();
+  if ((response.fault || response.stream?.interrupt) && !disconnect)
+    return HttpServerResponse.empty({ status: 501 });
+  if (response.fault) disconnect?.(request, response.fault);
+  return render(response, () => disconnect?.(request, "reset"));
 });

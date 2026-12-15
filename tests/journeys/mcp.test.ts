@@ -30,6 +30,10 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
       listedTools(await cli.invoke(0, "describe")).tools,
     );
     const required: Record<string, string[]> = {
+      check: ["port"],
+      explain: ["port"],
+      lint: ["version", "routes"],
+      importOpenApi: ["openapi", "paths"],
       validate: ["version", "routes"],
       start: ["port", "fixture"],
       apply: ["port", "fixture"],
@@ -62,6 +66,10 @@ test("MCP discovery, real HTTP, structured failures and shared CLI ownership", a
       if (!keys) throw new Error("Unexpected tool " + name);
       expect([...(inputSchema.required ?? [])].sort()).toEqual(keys.toSorted());
       const readOnly = [
+        "check",
+        "explain",
+        "lint",
+        "importOpenApi",
         "validate",
         "export",
         "list",

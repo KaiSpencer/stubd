@@ -1,5 +1,7 @@
 export {
   Fixture,
+  lintFixture,
+  importOpenApi,
   FixtureSchema,
   jsonSchema,
   TemplateUuid,

@@ -26,37 +26,68 @@ export const RuleData = S.Struct({
   S.makeFilter(
     ({ match, behavior }) =>
       match.method !== "HEAD" ||
-      (behavior.response.body._tag === "Empty" &&
+      (!behavior.response.stream &&
+        behavior.response.body._tag === "Empty" &&
         (behavior._tag === "Static" ||
-          behavior.next.every((r) => r.body._tag === "Empty"))) ||
+          behavior.next.every((r) => !r.stream && r.body._tag === "Empty"))) ||
       bodyIssue(match.method, behavior.response.status, "behavior"),
   ),
 );
 export type RuleData = typeof RuleData.Type;
+export const Count = S.Int.check(S.isGreaterThanOrEqualTo(0));
+const Positive = S.Int.check(S.isGreaterThan(0));
 export const Expectation = S.Struct({
-  times: S.Int.check(S.isGreaterThanOrEqualTo(0)).annotate({
-    description: "Exact request count. Use zero to forbid a match.",
-    examples: [1, 2, 0],
-  }),
-  minIntervalMs: S.optionalKey(
-    S.Int.check(S.isGreaterThan(0)).annotate({
+  times: S.optionalKey(
+    Count.annotate({
+      description: "Exact request count. Use zero to forbid a match.",
+      examples: [1, 2, 0],
+    }),
+  ),
+  maxRetries: S.optionalKey(
+    Count.check(S.isLessThan(Number.MAX_SAFE_INTEGER)).annotate({
+      description: "Require one call and at most this many retries.",
+    }),
+  ),
+  after: S.optionalKey(
+    S.NonEmptyString.annotate({
+      description: "A named route must have matched before this route.",
+    }),
+  ),
+  backoffMs: S.optionalKey(
+    S.NonEmptyArray(Positive).annotate({
       description:
-        "Minimum milliseconds between consecutive matches of this route. Requires times of at least 2.",
+        "Minimum wait after each response is ready. The last value repeats.",
+    }),
+  ),
+  minIntervalMs: S.optionalKey(
+    Positive.annotate({
+      description:
+        "Minimum milliseconds between consecutive matching decisions.",
       examples: [1000],
     }),
   ),
 }).check(
   S.makeFilter(
-    ({ times, minIntervalMs }) =>
-      minIntervalMs === undefined ||
-      times >= 2 || {
-        path: ["times"],
-        issue: "Expected at least 2 with minIntervalMs",
-      },
+    ({ times, maxRetries, minIntervalMs, backoffMs }) => {
+      if ((times === undefined) === (maxRetries === undefined))
+        return { path: ["times"], issue: "Choose times or maxRetries" };
+      return (
+        (!minIntervalMs && !backoffMs) ||
+        (times ?? (maxRetries ?? 0) + 1) >= 2 || {
+          path: ["times"],
+          issue: "Timing requires at least two possible calls",
+        }
+      );
+    },
     {
       toJsonSchema: () => ({
-        if: { required: ["minIntervalMs"] },
-        then: { properties: { times: { minimum: 2 } } },
+        oneOf: [{ required: ["times"] }, { required: ["maxRetries"] }],
+        if: {
+          anyOf: [{ required: ["minIntervalMs"] }, { required: ["backoffMs"] }],
+        },
+        then: {
+          properties: { times: { minimum: 2 }, maxRetries: { minimum: 1 } },
+        },
       }),
     },
   ),

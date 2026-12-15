@@ -1,5 +1,5 @@
 import { Schema as S } from "effect";
-import { HeaderName, HeaderValue, namePattern } from "./Behavior.js";
+import { StateName, HeaderName, HeaderValue, namePattern } from "./Behavior.js";
 
 // Bun fetch collapses leading slashes. Only accept paths that round-trip.
 const pathPattern =
@@ -94,6 +94,7 @@ export const validConditions = S.makeFilter(
 );
 export const MatchOptions = S.Struct({
   ...Conditions.fields,
+  state: S.optionalKey(StateName),
   priority: S.optionalKey(S.Int),
 }).check(validConditions);
 export type MatchOptions = typeof MatchOptions.Type;
@@ -132,6 +133,7 @@ export const normalize = (o: MatchOptions): MatchOptions => {
       : {}),
     ...(o.json !== undefined ? { json: canonical(o.json) } : {}),
     ...(o.jsonExact !== undefined ? { jsonExact: canonical(o.jsonExact) } : {}),
+    ...(o.state ? { state: o.state } : {}),
     ...(o.priority ? { priority: o.priority } : {}),
   });
 };
@@ -186,8 +188,12 @@ export type Evidence = {
 export const label = (key: string) =>
   key.replace(/[^a-zA-Z0-9_.-]/g, "_").slice(0, 48);
 export const checkFields = (o: Conditions, e: Evidence) => {
+  let unknown = false;
   for (const [k, v] of Object.entries(o.query ?? {})) {
-    if (!e.query) return "unknown";
+    if (!e.query) {
+      unknown = true;
+      continue;
+    }
     const available = e.query
       .filter(([name]) => name === k)
       .map(([, value]) => value);
@@ -199,12 +205,17 @@ export const checkFields = (o: Conditions, e: Evidence) => {
     }
   }
   for (const [k, v] of Object.entries(o.headers ?? {})) {
-    if (e.redacted?.includes(k)) return "unknown";
-    if (!Object.hasOwn(e.headers, k))
-      return e.headersTruncated ? "unknown" : "Missing header " + label(k);
+    if (
+      e.redacted?.includes(k) ||
+      (!Object.hasOwn(e.headers, k) && e.headersTruncated)
+    ) {
+      unknown = true;
+      continue;
+    }
+    if (!Object.hasOwn(e.headers, k)) return "Missing header " + label(k);
     if (e.headers[k]?.trim() !== v) return "Header mismatch: " + label(k);
   }
-  return undefined;
+  return unknown ? "unknown" : undefined;
 };
 function difference(
   want: S.Json,

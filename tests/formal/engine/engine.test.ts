@@ -75,6 +75,7 @@ for (const [index, schedule] of schedules.entries()) {
       const path = Path.make("/");
       const plan = exactRule("GET", path, {
         status: 503,
+        setState: "started",
         delayMs: 50,
         next: [{ status: 204 }],
       });
@@ -116,6 +117,7 @@ for (const [index, schedule] of schedules.entries()) {
         }
         const { revision, rules } = yield* engine.inspect;
         run.observe(action, {
+          changed: (yield* engine.definitions).scenario === "started",
           revision,
           status: rules[0]?.status ?? 0,
           pending: pending !== undefined && pending.pollUnsafe() === undefined,

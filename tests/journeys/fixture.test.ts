@@ -457,3 +457,137 @@ test("run fails when the client retries too quickly despite the correct count", 
   if (route?._tag !== "Route") throw new Error("Missing route check");
   expect(route.shortestIntervalMs).toBeLessThan(60000);
 });
+
+test("import, lint, explain and check share CLI and MCP results", async () => {
+  using dir = workspace();
+  const cli = shell({ STUBD_IDLE_MS: "60000" });
+  await using _daemon = await ownDaemon(cli);
+  const agent = mcp(cli);
+  try {
+    await agent.initialize();
+    const doc = {
+      openapi: "3.0.3",
+      info: { title: "Shop", version: "1" },
+      paths: {
+        "/orders/{id}": {
+          get: {
+            responses: {
+              "200": {
+                description: "ok",
+                content: { "application/json": { example: { ok: true } } },
+              },
+            },
+          },
+        },
+      },
+    };
+    await Bun.write(dir.file, JSON.stringify(doc));
+    const imported = await cli.invoke(
+      0,
+      "import-openapi",
+      dir.file,
+      "--format=json",
+    );
+    expect(toolSuccess(await agent.call("importOpenApi", doc))).toEqual(
+      imported,
+    );
+    const fixture = {
+      version: 1,
+      routes: [
+        {
+          name: "login",
+          path: "/login",
+          method: "POST",
+          response: { status: 204, setState: "ready" },
+        },
+        {
+          name: "download",
+          path: "/orders/:id",
+          method: "GET",
+          match: { state: "ready" },
+          expect: { times: 1, after: "login" },
+          response: { stream: { chunks: ["ready"], sse: true } },
+        },
+      ],
+    };
+    await Bun.write(dir.file, JSON.stringify(fixture));
+    expect(toolSuccess(await agent.call("lint", fixture))).toEqual(
+      await cli.invoke(0, "lint", dir.file, "--format=json"),
+    );
+    const { url, port } = started(
+      toolSuccess(await agent.call("start", { port: 0, fixture })),
+    );
+    const target = ":" + port;
+    try {
+      expect((await fetch(url + "/orders/private")).status).toBe(404);
+      const why = await cli.invoke(
+        0,
+        "explain",
+        target,
+        "--unmatched",
+        "--format=json",
+      );
+      expect(why).toEqual(
+        toolSuccess(await agent.call("explain", { port, matched: false })),
+      );
+      expect(JSON.stringify(why)).not.toContain("private");
+      expect(JSON.stringify(why)).toContain("Scenario state mismatch");
+      await fetch(url + "/login", { method: "POST" });
+      expect(await (await fetch(url + "/orders/1")).text()).toBe(
+        "data: ready\n\n",
+      );
+      expect(
+        await cli.invoke(0, "check", target, "--format=json"),
+      ).toMatchObject({ exitCode: 0 });
+      expect(
+        await cli.invoke(2, "check", target, "--strict", "--format=json"),
+      ).toEqual(toolSuccess(await agent.call("check", { port, strict: true })));
+    } finally {
+      await cli.stop(port);
+    }
+  } finally {
+    await agent.close();
+  }
+}, 15000);
+test("a slow mock cannot satisfy response-relative retry backoff", async () => {
+  using dir = workspace();
+  const cli = shell();
+  await Bun.write(
+    dir.file,
+    JSON.stringify({
+      version: 1,
+      routes: [
+        {
+          method: "GET",
+          path: "/",
+          response: {
+            status: 429,
+            delayMs: 300,
+            headers: { "Retry-After": "1" },
+            next: [{ status: 200 }],
+          },
+          expect: { times: 2, minIntervalMs: 250, backoffMs: [1000] },
+        },
+      ],
+    }),
+  );
+  const result = await cli.invoke(
+    2,
+    "run",
+    dir.file,
+    "--format=json",
+    "--env",
+    "SHOP_URL",
+    "--",
+    process.execPath,
+    "-e",
+    "await fetch(process.env.SHOP_URL);await fetch(process.env.SHOP_URL)",
+  );
+  expect(result).toMatchObject({
+    childExitCode: 0,
+    exitCode: 2,
+    checks: [
+      { actual: 2, failedRetry: 1, requiredWaitMs: 1000, passed: false },
+    ],
+  });
+}, 10000);

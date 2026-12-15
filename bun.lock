@@ -80,7 +80,7 @@
       "version": "0.1.0-dev",
       "dependencies": {
         "@effect/platform-bun": "catalog:",
-        "@stubd/runtime": "workspace:*",
+        "@stubd/platform-node": "workspace:*",
         "effect": "catalog:",
       },
     },

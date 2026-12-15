@@ -1,15 +1,16 @@
 // One upload starts before clear. Track one waiter and one overflow beyond capacity.
 const CAPACITY: Nat;
+const MISMATCH_WINS: Bool;
 const FENCE: Bool;
 const CLEANUP: Bool;
 const EVICT: Bool;
 struct State {
-    size: Nat, dropped: Nat, cleared: Bool, uploaded: Bool,
+    incomplete: Bool, size: Nat, dropped: Nat, cleared: Bool, uploaded: Bool,
     waiting: Bool, cancelled: Bool, stale: Bool,
 }
 impl State {
     action init() -> State {
-        State { size: 0, dropped: 0, cleared: false, uploaded: false,
+        State { incomplete: false, size: 0, dropped: 0, cleared: false, uploaded: false,
                 waiting: false, cancelled: false, stale: false }
     }
     action wait(self) -> State {
@@ -38,21 +39,28 @@ impl State {
             Self { ..self, dropped: 1, waiting: false }
         } else { Self { ..self, size: self.size + 1, waiting: false } }
     }
+    // Every modeled row lacks the required header and has unknown query.
+    action filter(self) -> State {
+        require self.size > 0;
+        Self { ..self, incomplete: !MISMATCH_WINS }
+    }
+    fn ruled_out(self) -> Bool { !self.incomplete }
     action next(self) -> State {
-        any { self.wait(), self.cancel(), self.clear(), self.upload(), self.record() }
+        any { self.filter(), self.wait(), self.cancel(), self.clear(), self.upload(), self.record() }
     }
     fn fresh(self) -> Bool { !self.stale }
     fn released(self) -> Bool { !self.cancelled || !self.waiting }
     fn bounded(self) -> Bool { self.size <= CAPACITY }
 }
 model history {
+    const MISMATCH_WINS = true;
     const CAPACITY = 100;
     const FENCE = true;
     const CLEANUP = true;
     const EVICT = true;
     init = State::init;
     next = State::next;
-    invariants = [State::fresh, State::released, State::bounded];
+    invariants = [State::ruled_out, State::fresh, State::released, State::bounded];
     deadlock = false;
 }
 model stale_upload {
@@ -70,4 +78,9 @@ model missing_eviction {
     const CAPACITY = 2;
     const EVICT = false;
     expect = invariant(State::bounded);
+}
+model unknown_first {
+    ..history;
+    const MISMATCH_WINS = false;
+    expect = invariant(State::ruled_out);
 }
