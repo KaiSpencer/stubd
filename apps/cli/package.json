@@ -17,5 +17,8 @@
       "bun": "@stubd/platform-bun",
       "default": "@stubd/platform-node"
     }
+  },
+  "scripts": {
+    "check:types": "bun check -p tsconfig.json"
   }
 }

@@ -46,5 +46,8 @@
     "jest": {
       "optional": true
     }
+  },
+  "scripts": {
+    "check:types": "bun check -p tsconfig.json"
   }
 }

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "concurrency": "50%",
+  "globalDependencies": [
+    ".bun-version",
+    ".bun-revision",
+    "bunfig.toml",
+    "tsconfig.base.json",
+    "tsconfig.json"
+  ],
+  "tasks": {
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
+    "check:types": {
+      "dependsOn": ["transit"]
+    },
+    "@stubd/cli#check:types": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/stubd/package.json"]
+    },
+    "@stubd/docs#build": {
+      "outputs": ["dist/**", ".vercel/output/**"],
+      "env": ["VERCEL", "VERCEL_ENV", "VERCEL_URL", "NODE_ENV"],
+      "outputLogs": "new-only"
+    },
+    "//#check:docs": {
+      "dependsOn": ["@stubd/docs#build"],
+      "inputs": ["scripts/CheckDocs.ts"],
+      "cache": false
+    },
+    "//#format:check": {
+      "cache": false,
+      "inputs": ["$TURBO_DEFAULT$", "!repos/**"]
+    },
+    "//#lint:check": {
+      "cache": false,
+      "inputs": ["$TURBO_DEFAULT$", "!repos/**"]
+    },
+    "//#check:effect": {
+      "cache": false,
+      "inputs": ["$TURBO_DEFAULT$", "!repos/**"]
+    },
+    "//#test:unit": {
+      "cache": false,
+      "inputs": ["$TURBO_DEFAULT$", "!repos/**"]
+    },
+    "//#test:formal": {
+      "cache": false,
+      "inputs": ["tests/formal/**", "packages/**"],
+      "passThroughEnv": ["STUBD_FORMAL_EXTENDED"]
+    },
+    "//#test:release": {
+      "cache": false,
+      "inputs": [".github/scripts/*.sh", ".github/scripts/*.cjs"]
+    },
+    "//#test:journeys": {
+      "dependsOn": ["@stubd/cli#transit", "@stubd/tests#transit"],
+      "inputs": ["bun.lock"],
+      "outputLogs": "new-only"
+    },
+    "//#build:local": {
+      "cache": false,
+      "inputs": ["$TURBO_DEFAULT$", "!repos/**"]
+    },
+    "//#test:artifacts": {
+      "dependsOn": ["build:local"],
+      "cache": false,
+      "inputs": ["$TURBO_DEFAULT$", "!repos/**"],
+      "passThroughEnv": ["GITHUB_STEP_SUMMARY"]
+    }
+  }
+}

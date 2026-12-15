@@ -11,5 +11,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./rpc": "./src/Rpc.ts"
+  },
+  "scripts": {
+    "check:types": "bun check -p tsconfig.json"
   }
 }

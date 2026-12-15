@@ -1,0 +1,12 @@
+{
+  "name": "@stubd/tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "effect": "catalog:",
+    "fast-check": "4",
+    "stubd": "workspace:*"
+  }
+}

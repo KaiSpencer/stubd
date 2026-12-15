@@ -11,5 +11,8 @@
     ".": "./src/index.ts",
     "./engine": "./src/Engine.ts",
     "./model": "./src/Model.ts"
+  },
+  "scripts": {
+    "check:types": "bun check -p tsconfig.json"
   }
 }

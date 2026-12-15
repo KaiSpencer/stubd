@@ -1,5 +1,7 @@
 name: Verify
 on:
+  push:
+    branches: [main]
   pull_request:
   merge_group:
   workflow_dispatch:
@@ -13,7 +15,42 @@ concurrency:
 
 jobs:
   verify:
-    name: CI
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Static analysis and types
+            cache: static
+            tasks: format:check lint:check check:effect check:types
+            warm: check:types
+          - name: Source tests and journeys
+            cache: source
+            tasks: test:unit test:journeys test:formal test:release
+            warm: test:journeys
+          - name: Documentation
+            cache: docs
+            tasks: check:docs
+            warm: check:docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ matrix.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-revision', 'bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ matrix.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-revision', 'bun.lock') }}-
+      # Seed the default branch cache without repeating uncached PR checks.
+      - run: bun run turbo run ${{ github.event_name == 'push' && matrix.warm || matrix.tasks }}
+
+  artifacts:
+    name: Package and consumer tests
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -21,4 +58,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: bun run verify
+        with:
+          cache-scope: consumer-downloads
+      # Turbo builds the current commit's tarball and binary on this runner.
+      - run: bun run turbo run test:artifacts
+
+  ci:
+    name: CI
+    needs: [verify, artifacts]
+    if: always() && github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every verification job to pass
+        run: |
+          test "${{ needs.verify.result }}" = success
+          test "${{ needs.artifacts.result }}" = success

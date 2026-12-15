@@ -37,6 +37,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          cache-scope: consumer-downloads
           node: ${{ matrix.node }}
           bun: ${{ matrix.bun }}
       - run: bun run verify
