@@ -60,6 +60,9 @@ test("the engine bundles for browsers without the control plane or platform adap
   const root = "packages/core/src";
   for (const file of [
     "Engine.ts",
+    "CompiledMatcher.ts",
+    "Precedence.ts",
+    "ResponseSteps.ts",
     "RuleData.ts",
     "Rule.ts",
     "Matcher.ts",
@@ -75,6 +78,9 @@ test("the engine bundles for browsers without the control plane or platform adap
         [
           "effect",
           "./RuleData.js",
+          "./CompiledMatcher.js",
+          "./Precedence.js",
+          "./ResponseSteps.js",
           "./Matcher.js",
           "./Behavior.js",
           "./ResponseInput.js",

@@ -15,8 +15,20 @@
       "groupName": "workspace dependencies"
     },
     {
-      "description": "Update Effect with its vendored subtree and Bun with its tested revision.",
-      "matchPackageNames": ["effect", "@effect/**", "bun"],
+      "description": "Prepare these together with git subtree via bun run update:effect.",
+      "matchPackageNames": ["effect", "@effect/platform-bun", "@effect/platform-node"],
+      "groupName": "Effect runtime",
+      "enabled": false
+    },
+    {
+      "description": "The compiler plugin has its own version and TypeScript compatibility.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@effect/tsgo"],
+      "groupName": "Effect compiler plugin"
+    },
+    {
+      "description": "Update Bun manually with its tested revision.",
+      "matchPackageNames": ["bun"],
       "enabled": false
     }
   ]
