@@ -6,3 +6,5 @@ dist-poc/
 
 .vercel/
 .turbo/
+
+/test-results/

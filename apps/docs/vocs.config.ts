@@ -36,6 +36,8 @@ export default defineConfig({
         { text: "Mock from the terminal", link: "/recipes/terminal" },
         { text: "429 and Retry-After", link: "/recipes/rate-limit" },
         { text: "Outage and recovery", link: "/recipes/outage" },
+        { text: "Bun test", link: "/recipes/bun" },
+        { text: "Jest", link: "/recipes/jest" },
         { text: "Playwright", link: "/recipes/playwright" },
         { text: "Vitest", link: "/recipes/vitest" },
         { text: "Run without Docker", link: "/recipes/without-docker" },

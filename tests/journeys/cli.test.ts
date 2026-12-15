@@ -16,16 +16,19 @@ test("CLI idempotent cleanup and idle daemon shutdown", async () => {
     if (port) expect((await cli.stop(port)).action).toBe("stopped");
   }
   await closed("http://127.0.0.1:" + port);
-  expect((await cli.stop(port)).action).toBe("absent");
   const path = socketDir + "/v6-" + cli.session + ".sock";
   for (let i = 0; i < 60 && existsSync(path); i++) await Bun.sleep(40);
   expect(existsSync(path)).toBeFalse();
+  expect((await cli.stop(port)).action).toBe("absent");
 }, 20000);
-test("two session launches cannot capture the same port", async () => {
+test("a session cannot capture or stop another session's port", async () => {
   const a = shell(),
     b = shell();
   const first = await a.get(0, "/a", "owner");
+  let second;
   try {
+    // Keep B live across the rejected bind so stop must reach its daemon.
+    second = await b.get(0, "/b", "neighbor");
     const collision = await b.invoke(
       2,
       "get",
@@ -36,10 +39,11 @@ test("two session launches cannot capture the same port", async () => {
       "json",
     );
     expect(collision).toMatchObject({ code: "PORT_IN_USE" });
-    await b.stop(first.port);
+    expect((await b.stop(first.port)).action).toBe("absent");
     expect(await (await fetch(first.url)).text()).toBe("owner");
+    expect(await (await fetch(second.url)).text()).toBe("neighbor");
   } finally {
-    await a.stop(first.port);
+    await Promise.all([a.stop(first.port), second && b.stop(second.port)]);
   }
 }, 15000);
 test("parallel first commands and independent listeners", async () => {

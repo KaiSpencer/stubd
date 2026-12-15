@@ -1,24 +1,33 @@
 # Mock an external API in Playwright
 
-Use Playwright’s [request fixture](https://playwright.dev/docs/api-testing) to check a real HTTP response without launching a browser. This also works for API calls from a separate application server that browser routing cannot see.
-
-Install `npm install -D stubd @playwright/test`. Save as `stock.spec.mjs` and run `npx playwright test stock.spec.mjs`.
+Install `npm install -D stubd @playwright/test` (Playwright 1.66 or later in v1). Save as `stock.spec.mjs` and run `npx playwright test stock.spec.mjs`. This example uses the [request fixture](https://playwright.dev/docs/api-testing) without launching a browser.
 
 ```js
-import { test, expect } from "@playwright/test";
-import { stub } from "stubd";
+import { test, expect } from "stubd/playwright";
 
-test("stock service is unavailable", async ({ request }) => {
-  const api = await stub();
-  try {
-    const route = await api.get("/stock", { status: 503 });
-    const response = await request.get(route.url);
-    expect(response.status()).toBe(503);
-    await api.verify({ method: "GET", path: "/stock", times: 1 });
-  } finally {
-    await api.close();
-  }
+test("stock service is unavailable", async ({ request, api }) => {
+  await api.get("/stock", { status: 503 });
+  const response = await request.get(api.url + "/stock");
+  expect(response.status()).toBe(503);
+  await expect(api).toHaveReceived("GET", "/stock");
+  await expect(api).toHaveNoUnmatchedRequests();
 });
 ```
 
-For a page test, start your app with its upstream set to `api.url`, trigger the page action instead of calling `request.get`, and assert the message on screen before checking the count. Use Playwright routing when you only need browser interception.
+For a page test, start an application server per test with its upstream set to `api.url`. Navigate to the application and assert the message on screen. The mock receives requests from your server even when browser routing cannot see them. A shared application process needs a way to select the upstream per test.
+
+## Extend an existing test
+
+```js
+import { test as base } from "@playwright/test";
+import { stubdFixtures, expect } from "stubd/playwright";
+import shop from "./shop.stubd.json" with { type: "json" };
+
+const test = base.extend(stubdFixtures({ strict: true, fixture: shop }));
+```
+
+In TypeScript use `base.extend<StubdFixtures>(...)` with the exported `StubdFixtures` type. Import the extended `expect` for the matchers. Both options are optional. Pass a parsed [fixture](/guides/fixtures) or call `await api.apply(shop)` in the test. Each test requesting `api` gets an isolated server that closes after each attempt.
+
+`await expect(api).toHaveReceived("GET", "/stock", { times: 2 })` checks the exact count immediately, including unmatched requests. The default is one. Await `api.waitFor(...)` first for asynchronous traffic. Strict mode checks for zero unmatched requests after a successful test. Exact checks (including `.not`) and strict mode fail if the 100-request history has overflowed. Calling `api.clear()` starts a new verification window.
+
+On failure, open **stubd requests** in the Playwright report. It includes methods, status codes, rule IDs and mismatch reasons. It omits actual paths, header values, query values and bodies. Assertion messages include the path you supplied to the matcher.

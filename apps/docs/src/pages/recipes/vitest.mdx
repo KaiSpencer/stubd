@@ -1,23 +1,34 @@
 # Mock an HTTP API in Vitest
 
-Keep the real fetch implementation and verify what arrived on the wire. Install `npm install -D stubd vitest`. Save as `orders.test.mjs` and run [`npx vitest run orders.test.mjs`](https://vitest.dev/guide/).
+Install `npm install -D stubd vitest` (Vitest 5.1.2 or later in v5). Save as `orders.test.mjs` and run [`npx vitest run orders.test.mjs`](https://vitest.dev/guide/). Use the Node environment and real timers.
 
 ```js
-import { expect, test } from "vitest";
-import { stub } from "stubd";
+import { expect, test } from "stubd/vitest";
 
-test("creates an order exactly once", async () => {
-  const api = await stub();
-  try {
-    const route = await api.post("/orders", { status: 201, json: { id: 42 } });
-    const response = await fetch(route.url, { method: "POST" });
-    expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ id: 42 });
-    await api.verify({ path: "/orders", method: "POST", times: 1 });
-  } finally {
-    await api.close();
-  }
+test("creates an order exactly once", async ({ api }) => {
+  await api.post("/orders", { status: 201, json: { id: 42 } });
+  const response = await fetch(api.url + "/orders", { method: "POST" });
+  expect(response.status).toBe(201);
+  expect(await response.json()).toEqual({ id: 42 });
+  await expect(api).toHaveReceived("POST", "/orders");
+  await expect(api).toHaveNoUnmatchedRequests();
 });
 ```
 
-Use the Node environment with real timers. Replace fetch with your order client and pass it `api.url`. A request to the wrong path gets a 404 and appears in `await api.requests({ matched: false })`.
+Point your client at `api.url`. Each test that requests `api` gets a fresh loopback server, including concurrent tests and retry attempts. The fixture closes it after the test. Avoid changing shared environment variables in concurrent tests.
+
+## Extend an existing test
+
+```js
+import { test as base } from "vitest";
+import { stubdFixtures, expect } from "stubd/vitest";
+import shop from "./shop.stubd.json" with { type: "json" };
+
+const test = base.extend(stubdFixtures({ strict: true, fixture: shop }));
+```
+
+Use `base.extend<StubdFixtures>(...)` with the exported `StubdFixtures` type in TypeScript. Both options are optional. Pass a parsed [fixture](/guides/fixtures) or call `await api.apply(shop)` during the test.
+
+Strict mode fails an otherwise passing test if any retained request was unmatched. On failure, Vitest prints request methods, status codes, rule IDs and mismatch reasons to stderr. The summary omits actual paths, header values, query values and bodies. Matcher messages include the path you wrote in the assertion.
+
+`await expect(api).toHaveReceived("POST", "/orders", { times: 2 })` checks the exact count immediately. The default is one. This counts requests even if no route matched. Use `toHaveNoUnmatchedRequests()` or strict mode to check routing too. For asynchronous traffic, await `api.waitFor(...)` first. After 100 requests, eviction makes exact checks and strict mode fail even with `.not`. Calling `api.clear()` starts a new verification window.

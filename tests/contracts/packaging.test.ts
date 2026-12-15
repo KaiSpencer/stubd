@@ -11,8 +11,18 @@ test("package follows public declaration references and skips implementation fil
       resolve(root, "stubd/src/index.d.ts"),
       'export type { A } from "./A.js";',
     );
-    await Bun.write(resolve(root, "stubd/src/effect.d.ts"), "export {};");
-    await Bun.write(resolve(root, "stubd/src/fixture.d.ts"), "export {};");
+    for (const name of [
+      "bun",
+      "effect",
+      "fixture",
+      "jest",
+      "playwright",
+      "vitest",
+    ])
+      await Bun.write(
+        resolve(root, "stubd/src/" + name + ".d.ts"),
+        "export {};",
+      );
     await Bun.write(
       resolve(root, "stubd/src/A.d.ts"),
       'export type A = import("../../core/src/B.js").B;',
@@ -25,9 +35,13 @@ test("package follows public declaration references and skips implementation fil
     expect(publicDeclarations(root).sort()).toEqual([
       "core/src/B.d.ts",
       "stubd/src/A.d.ts",
+      "stubd/src/bun.d.ts",
       "stubd/src/effect.d.ts",
       "stubd/src/fixture.d.ts",
       "stubd/src/index.d.ts",
+      "stubd/src/jest.d.ts",
+      "stubd/src/playwright.d.ts",
+      "stubd/src/vitest.d.ts",
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });

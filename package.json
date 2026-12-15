@@ -23,12 +23,17 @@
     "@arethetypeswrong/cli": "0.18.6",
     "@changesets/cli": "3.2.0",
     "@effect/tsgo": "0.74.1",
+    "@jest/globals": "30.5.2",
+    "@playwright/test": "1.66.0",
     "@types/bun": "1.4.5",
     "@types/node": "24",
     "effect": "catalog:",
+    "expect": "30.5.2",
+    "jest": "30.5.2",
     "publint": "0.3.25",
     "turbo": "2.11.14",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   },
   "scripts": {
     "check:effect": "effect-tsgo tsc -p tsconfig.json",
@@ -43,8 +48,7 @@
     "typecheck": "turbo run check:effect check:types",
     "test": "turbo run test:unit test:journeys test:release",
     "test:unit": "bun test ./tests/contracts ./tests/e2e",
-    "test:journeys": "bun test --concurrent --max-concurrency=4 ./tests/journeys",
-    "test:release": "bash .github/scripts/test-release.sh",
+    "test:integrations": "bun run build:local && bun scripts/TestArtifacts.ts --integrations",
     "test:artifacts": "bash .github/scripts/package.sh && bun scripts/TestArtifacts.ts",
     "build:local": "bun scripts/Build.ts",
     "test:e2e": "bun scripts/E2E.ts",
@@ -52,6 +56,8 @@
     "bench": "bun benchmarks/Smoke.ts",
     "docs": "bun run --cwd apps/docs dev",
     "docs:build": "turbo run check:docs",
+    "test:journeys": "bun test --concurrent --max-concurrency=4 ./tests/journeys",
+    "test:release": "bash .github/scripts/test-release.sh && node --test .github/scripts/nightly-issues.test.cjs",
     "check:docs": "bun scripts/CheckDocs.ts"
   },
   "overrides": {

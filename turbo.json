@@ -47,7 +47,7 @@
     },
     "//#test:release": {
       "cache": false,
-      "inputs": [".github/scripts/*.sh"]
+      "inputs": [".github/scripts/*.sh", ".github/scripts/*.cjs"]
     },
     "//#test:journeys": {
       "dependsOn": ["@stubd/cli#transit", "@stubd/tests#transit"],

@@ -37,3 +37,8 @@ Run setup, the client and cleanup in one shell. Adapt this synthetic smoke test 
 - Fixtures interpolate response values by default, including `{{params.id}}` and `{{body.id}}`. Use `template: false` for literal braces. Never use real credentials in rule definitions.
 - Run a test command with `stubd run api.stubd.json --env API_URL -- npm test` when the application reads API_URL. To inspect requests afterwards use `stubd start api.stubd.json --ttl-ms 300000 --format json` instead, then verify and stop in the same session.
 - Use `reset :PORT --clear` for a fresh retry scenario. Check `requests :PORT --explain` on failure. Review `export :PORT` for configured secrets before saving. Never overwrite unrelated rules with `apply`.
+
+## Keep a regression test
+
+- Import `test` and `expect` from `stubd/vitest`, `stubd/playwright`, `stubd/bun` or `stubd/jest` (Jest ESM). Use `test(name, async ({ api }) => { /* exercise the client */ })` and pass `api.url` to the client. The fixture owns cleanup. Configure a parsed scenario with `test.extend(stubdFixtures({ strict: true, fixture: scenario }))`. On Bun and Jest use the stubd test export for this extension.
+- Assert the application result, then `await expect(api).toHaveReceived("GET", "/items", { times: 2 })`. Inspect stderr or the Playwright **stubd requests** attachment on failure. Wait for background work before counting.

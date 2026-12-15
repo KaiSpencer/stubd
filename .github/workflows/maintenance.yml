@@ -40,3 +40,30 @@ jobs:
           node: ${{ matrix.node }}
           bun: ${{ matrix.bun }}
       - run: bun run verify
+
+  runners:
+    name: ${{ matrix.runner }} ${{ matrix.channel }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [vitest, playwright, bun, jest]
+        channel: [minimum, latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun run build:local
+      - name: Test installed package
+        run: bun scripts/TestArtifacts.ts --integrations ${{ matrix.channel }} ${{ matrix.runner }}
+
+  report:
+    needs: [audit, compatibility, runners]
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    uses: ./.github/workflows/nightly-issues.yml
