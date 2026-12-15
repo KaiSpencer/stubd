@@ -2,7 +2,7 @@
 import { Effect } from "effect";
 import { Command, CliOutput } from "effect/cli";
 import { services, runMain } from "#platform";
-import { version } from "../package.json";
+import { version } from "../../../packages/stubd/package.json";
 import { root } from "./Commands";
 import { printFailure } from "./Presentation";
 import { classify } from "./Failures";

@@ -18,7 +18,7 @@ const layers: Record<string, readonly string[]> = {
     "@stubd/runtime",
     "@stubd/platform-posix",
     "#platform",
-    "../package.json",
+    "../../../packages/stubd/package.json",
   ],
 };
 const ts = new Bun.Transpiler({ loader: "ts" });

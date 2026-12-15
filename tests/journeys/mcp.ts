@@ -39,12 +39,13 @@ export function mcp(cli: ReturnType<typeof shell>) {
   const call = (name: string, args: object) =>
     rpc("tools/call", { name, arguments: args });
   const initialize = async () => {
-    await rpc("initialize", {
+    const result = await rpc("initialize", {
       protocolVersion: "2025-11-25",
       capabilities: {},
       clientInfo: { name: "test", version: "1" },
     });
     await rpc("notifications/initialized", {}, true);
+    return result;
   };
   const close = async () => {
     const force = setTimeout(() => p.kill("SIGKILL"), 2000);
