@@ -82,7 +82,8 @@ revision suffix in `.bun-revision`. Run `bun run doctor` to check both pins.
 CodeQL runs weekly and on PRs except prose, MDX, license, lockfile and
 vendored-only edits. CodeQL and Maintenance are outside the required gate.
 The hosted Renovate app needs repository access for weekly grouped updates.
-Update Effect and Bun manually to keep the subtree and revision in sync.
+Use [the Effect update procedure](scripts/UpdateEffect.md) for runtime upgrades.
+Renovate groups the compiler plugin separately. Keep Bun updates manual.
 
 ## Running contracts
 
