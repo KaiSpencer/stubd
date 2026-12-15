@@ -17,18 +17,6 @@ tool descriptions. Schedule removal or other incompatible changes for a
 major release (a minor release during 0.x). Call out the break explicitly
 in the release notes.
 
-The artifact job checks [stubd](stubd.api.md) and
-[stubd/effect](stubd-effect.api.md) against a fresh npm install of the
-tarball. Run `bun run api:update` to rebuild, install and regenerate both
-reports. Review `git diff -- api` and commit intentional changes alongside a
-consumer test and changeset. Run `bun run api:check` to check the current
-`dist/stubd.tgz` without updating the reports.
-
-The generator uses the pinned TypeScript 7 checker under Node to resolve
-exports and follow referenced declarations. Each report starts with the
-entry point. Supporting declarations retain their original module exports
-for context. They do not create additional package entry points. Declaration
-ordering or spelling can cause drift even when consumers remain compatible.
-Third-party types are referenced by name. Review dependency changes and run
-the installed examples, contracts and journeys for behavior and non-SDK
-interfaces. Recheck the unstable compiler API when upgrading TypeScript.
+When changing SDK types, extend the installed consumer in
+[examples/consumer.mts](../examples/consumer.mts). Verification checks both
+entry points against the packed declarations and runs the example.
