@@ -1,0 +1,26 @@
+{
+  "$schema": "https://stubd.vercel.app/schemas/v1.json",
+  "version": 1,
+  "routes": [
+    {
+      "name": "payment",
+      "method": "POST",
+      "path": "/payments",
+      "match": {
+        "headers": { "idempotency-key": "\"order-42\"" },
+        "jsonExact": { "amount": 5 }
+      },
+      "response": {
+        "status": 409,
+        "headers": { "Content-Type": "application/problem+json" },
+        "json": {
+          "type": "https://github.com/KaiSpencer/effect-idempotency#idempotency-key-in-progress",
+          "status": 409,
+          "title": "A request with this Idempotency-Key is still in progress."
+        },
+        "next": [{ "json": { "id": "pay_1", "amount": 5 } }]
+      },
+      "expect": { "times": 2 }
+    }
+  ]
+}

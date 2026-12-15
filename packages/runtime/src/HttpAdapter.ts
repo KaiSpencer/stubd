@@ -27,13 +27,16 @@ const respond = Decision.match({
   Unmatched: () => empty(404),
 });
 
+export type ObserveRequest = (trace: Trace, status: number) => void;
 export const httpAdapter = Effect.fnUntraced(function* (
   resolve: Resolve,
   history?: Effect.Success<typeof makeHistory>,
+  observe?: ObserveRequest,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const recording = history ? yield* history.begin : undefined;
   const trace: Trace = { explanations: [] };
+  if (observe) trace.rejected = [];
   // Resolution, live waits and retained capture share one lazy stream read.
   const read = yield* Effect.cached(readBody(request));
   const inspect = Effect.flatMap(read, inspectBody);
@@ -56,6 +59,7 @@ export const httpAdapter = Effect.fnUntraced(function* (
     }),
     Effect.catchTag("EngineClosed", () => Effect.succeed(empty(503))),
   );
+  observe?.(trace, response.status);
   if (recording)
     yield* recordRequest(recording, request, trace, response.status, read);
   if (delayMs) yield* Effect.sleep(delayMs);

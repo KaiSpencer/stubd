@@ -32,7 +32,7 @@ import {
   type RouteResponse,
 } from "@stubd/core";
 import { makeHistory } from "./History";
-import { httpAdapter } from "./HttpAdapter";
+import { httpAdapter, type ObserveRequest } from "./HttpAdapter";
 import { Transport } from "./Transport";
 
 const occupied = Schema.is(
@@ -41,6 +41,7 @@ const occupied = Schema.is(
 export const makeServer = Effect.fn("Server.make")(function* (
   requested = 0,
   initial?: FixtureData,
+  observe?: ObserveRequest,
 ) {
   const input = yield* Schema.decodeUnknownEffect(RequestedPort)(
     requested,
@@ -73,14 +74,27 @@ export const makeServer = Effect.fn("Server.make")(function* (
       ApplyInput,
     )({ ...options, fixture: raw }, strict).pipe(Effect.mapError(invalid));
     const batch = fixture.routes.map(
-      ({ method, path, match, priority, response, template = true, name }) => {
+      ({
+        method,
+        path,
+        match,
+        priority,
+        response,
+        template = true,
+        name,
+        expect,
+      }) => {
         const rule = exactRule(
           method,
           path,
           { ...response, template },
           { ...match, ...(priority === undefined ? {} : { priority }) },
         );
-        return name ? { ...rule, name } : rule;
+        return {
+          ...rule,
+          ...(name ? { name } : {}),
+          ...(expect ? { expect } : {}),
+        };
       },
     );
     const outcome = yield* engine
@@ -130,7 +144,7 @@ export const makeServer = Effect.fn("Server.make")(function* (
     ).pipe(Effect.mapError(invalid));
   });
   yield* server
-    .serve(httpAdapter(engine.resolve, history))
+    .serve(httpAdapter(engine.resolve, history, observe))
     .pipe(Scope.provide(serving));
   const register = Effect.fnUntraced(function* (rule: Engine.RuleData) {
     const { action, ruleId } = yield* engine

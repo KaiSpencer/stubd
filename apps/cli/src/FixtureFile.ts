@@ -1,3 +1,4 @@
+import { renderReport } from "./RunReport";
 import { Console, Effect, FileSystem, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
@@ -114,18 +115,20 @@ export const runChild = Effect.fn("FixtureFile.run")(function* (
   file: string,
   env: string,
   args: readonly string[],
+  strictMode: boolean,
+  format: string,
 ) {
   const [command, ...argv] = args;
   if (!command) return yield* invalidField("INVALID_FIELD", "command");
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(env) || env === "STUBD_PORT")
     return yield* invalidField("INVALID_FIELD", "env");
-  const server = yield* temporary(yield* load(file));
+  const server = yield* temporary(yield* load(file), strictMode);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const child = yield* spawner
     .spawn(
       ChildProcess.make(command, argv, {
         stdin: "inherit",
-        stdout: "inherit",
+        stdout: format === "json" ? 2 : "inherit",
         stderr: "inherit",
         shell: false,
         extendEnv: true,
@@ -138,5 +141,8 @@ export const runChild = Effect.fn("FixtureFile.run")(function* (
       }),
     )
     .pipe(Effect.mapError(() => invalidField("INVALID_FIELD", "command")));
-  return yield* child.exitCode;
+  const report = server.report(yield* child.exitCode);
+  if (format === "json") yield* Console.log(JSON.stringify(report));
+  else if (report.checks.length) yield* Console.error(renderReport(report));
+  return report.exitCode;
 });

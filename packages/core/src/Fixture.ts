@@ -1,6 +1,7 @@
 import { Effect, Schema as S } from "effect";
 import {
   Conditions,
+  Expectation,
   Method,
   Path,
   RuleId,
@@ -23,11 +24,36 @@ const empty = {
   not: { anyOf: [{ required: ["json"] }, { required: ["text"] }] },
 };
 const Route = S.Struct({
-  name: S.optionalKey(Name),
-  method: Method,
-  path: Path,
-  priority: S.optionalKey(S.Int),
-  match: S.optionalKey(Conditions.check(validConditions)),
+  name: S.optionalKey(
+    Name.annotate({
+      description: "Unique route name for reports, reset and removal.",
+      examples: ["create-order"],
+    }),
+  ),
+  expect: S.optionalKey(
+    Expectation.annotate({
+      description:
+        "Checked by stubd run after the command exits. Omit to allow any count.",
+      examples: [{ times: 2 }],
+    }),
+  ),
+  method: Method.annotate({
+    description: "HTTP method to match. HEAD responses cannot have a body.",
+  }),
+  path: Path.annotate({ examples: [Path.make("/orders/:id")] }),
+  priority: S.optionalKey(
+    S.Int.annotate({
+      description: "Higher numbers win first. Defaults to 0.",
+      examples: [10],
+    }),
+  ),
+  match: S.optionalKey(
+    Conditions.check(validConditions).annotate({
+      description:
+        "All supplied conditions must match. Choose either json or jsonExact.",
+      examples: [{ json: { amount: 5 } }],
+    }),
+  ),
   template: S.optionalKey(
     S.Boolean.annotate({
       description:
@@ -37,7 +63,13 @@ const Route = S.Struct({
   response: S.Struct({
     ...ResponseBody.fields,
     next: RouteResponse.fields.next,
-  }).check(validResponse),
+  })
+    .check(validResponse)
+    .annotate({
+      description:
+        "Return a status, text or JSON. The status defaults to 200 for a body.",
+      examples: [{ status: 503, next: [{ status: 201 }] }],
+    }),
 }).check(
   S.makeFilter(
     (r) => {
@@ -79,10 +111,21 @@ const Route = S.Struct({
 );
 
 export const FixtureSchema = S.Struct({
-  $schema: S.optionalKey(S.String),
-  version: S.Literal(1),
-  name: S.optionalKey(S.NonEmptyString),
-  routes: S.Array(Route).check(S.isMaxLength(1000)),
+  $schema: S.optionalKey(
+    S.String.annotate({
+      description: "Editor schema URL or local path.",
+      examples: ["https://stubd.vercel.app/schemas/v1.json"],
+    }),
+  ),
+  version: S.Literal(1).annotate({ description: "Fixture format version." }),
+  name: S.optionalKey(
+    S.NonEmptyString.annotate({
+      description: "Optional name for the entire fixture.",
+    }),
+  ),
+  routes: S.Array(Route).check(S.isMaxLength(1000)).annotate({
+    description: "Routes to serve. Later routes win otherwise equal ties.",
+  }),
 }).check(
   S.makeFilter((f) => {
     const issues: { path: (string | number)[]; issue: string }[] = [];
@@ -139,6 +182,27 @@ export const jsonSchema = () => {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "https://stubd.vercel.app/schemas/v1.json",
     ...doc.schema,
+    title: "stubd fixture",
+    description:
+      "Mock HTTP routes and check their request counts with stubd run.",
+    examples: [
+      {
+        version: 1,
+        routes: [
+          {
+            name: "create-order",
+            method: "POST",
+            path: "/orders",
+            match: { json: { amount: 5 } },
+            response: {
+              status: 503,
+              next: [{ status: 201, json: { id: "order-1" } }],
+            },
+            expect: { times: 2 },
+          },
+        ],
+      } satisfies FixtureInput,
+    ],
     $defs: doc.definitions,
   };
 };
@@ -157,6 +221,7 @@ export const exportRoute = ({
   behavior,
   template,
   name,
+  expect,
 }: NamedRule) => {
   const { priority, ...match } = options ?? {};
   const next =
@@ -172,6 +237,7 @@ export const exportRoute = ({
     method,
     path,
     ...(name ? { name } : {}),
+    ...(expect ? { expect } : {}),
     ...(priority ? { priority } : {}),
     ...(Object.keys(match).length ? { match } : {}),
     template: !!template,

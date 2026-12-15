@@ -4,15 +4,19 @@
   "type": "object",
   "properties": {
     "$schema": {
-      "type": "string"
+      "type": "string",
+      "description": "Editor schema URL or local path.",
+      "examples": ["https://stubd.vercel.app/schemas/v1.json"]
     },
     "version": {
       "type": "number",
-      "enum": [1]
+      "enum": [1],
+      "description": "Fixture format version."
     },
     "name": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Optional name for the entire fixture."
     },
     "routes": {
       "type": "array",
@@ -21,21 +25,55 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "description": "Unique route name for reports, reset and removal.",
+            "examples": ["create-order"]
+          },
+          "expect": {
+            "type": "object",
+            "properties": {
+              "times": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Exact request count. Use zero to forbid a match.",
+                "examples": [1, 2, 0]
+              }
+            },
+            "required": ["times"],
+            "additionalProperties": false,
+            "description": "Checked by stubd run after the command exits. Omit to allow any count.",
+            "examples": [
+              {
+                "times": 2
+              }
+            ]
           },
           "method": {
             "type": "string",
-            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "HEAD",
+              "OPTIONS"
+            ],
+            "description": "HTTP method to match. HEAD responses cannot have a body."
           },
           "path": {
             "type": "string",
             "pattern": "^(?!.*\\/(?:\\.|%2[eE]){1,2}(?:\\/|$))\\/(?!\\/)[A-Za-z0-9\\-._~!$&'()*+,;=:@%/]*$",
-            "description": "URL path with optional :name segments starting with /. Omit query, fragment and dot segments. Percent-encode spaces and Unicode."
+            "description": "URL path with optional :name segments starting with /. Omit query, fragment and dot segments. Percent-encode spaces and Unicode.",
+            "examples": ["/orders/:id"]
           },
           "priority": {
             "type": "integer",
             "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Higher numbers win first. Defaults to 0.",
+            "examples": [10]
           },
           "match": {
             "type": "object",
@@ -55,7 +93,13 @@
                       "minItems": 1
                     }
                   ]
-                }
+                },
+                "description": "Required query values. Use an array for repeated keys.",
+                "examples": [
+                  {
+                    "page": "2"
+                  }
+                ]
               },
               "headers": {
                 "type": "object",
@@ -65,17 +109,45 @@
                 },
                 "propertyNames": {
                   "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
-                }
+                },
+                "description": "Required headers. Names are case-insensitive.",
+                "examples": [
+                  {
+                    "x-attempt": "1"
+                  }
+                ]
               },
-              "json": {},
-              "jsonExact": {}
+              "json": {
+                "description": "Match these JSON fields. Extra object fields are allowed. Arrays must match exactly.",
+                "examples": [
+                  {
+                    "amount": 5
+                  }
+                ]
+              },
+              "jsonExact": {
+                "description": "Match the whole JSON body with no extra fields.",
+                "examples": [
+                  {
+                    "amount": 5
+                  }
+                ]
+              }
             },
             "additionalProperties": false,
             "allOf": [
               {
                 "not": {
                   "required": ["json", "jsonExact"]
-                }
+                },
+                "description": "All supplied conditions must match. Choose either json or jsonExact.",
+                "examples": [
+                  {
+                    "json": {
+                      "amount": 5
+                    }
+                  }
+                ]
               }
             ]
           },
@@ -89,16 +161,28 @@
               "delayMs": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 60000
+                "maximum": 60000,
+                "description": "Wait this many milliseconds before responding.",
+                "examples": [250]
               },
               "text": {
-                "type": "string"
+                "type": "string",
+                "description": "Plain text body. Omit json when using text."
               },
-              "json": {},
+              "json": {
+                "description": "JSON response body. Omit text when using json.",
+                "examples": [
+                  {
+                    "available": true
+                  }
+                ]
+              },
               "status": {
                 "type": "integer",
                 "minimum": 200,
-                "maximum": 599
+                "maximum": 599,
+                "description": "HTTP status. Omit the body for 204, 205 and 304.",
+                "examples": [200, 201, 503]
               },
               "headers": {
                 "type": "object",
@@ -118,7 +202,13 @@
                       "not": {
                         "pattern": "^([cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|[cC][oO][nN][tT][eE][nN][tT]-[eE][nN][cC][oO][dD][iI][nN][gG]|[cC][oO][nN][tT][eE][nN][tT]-[lL][eE][nN][gG][tT][hH]|[tT][rR][aA][nN][sS][fF][eE][rR]-[eE][nN][cC][oO][dD][iI][nN][gG]|[kK][eE][eE][pP]-[aA][lL][iI][vV][eE]|[tT][rR][aA][iI][lL][eE][rR]|[uU][pP][gG][rR][aA][dD][eE]|[tT][eE]|[pP][rR][oO][xX][yY]-[cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|__[pP][rR][oO][tT][oO]__|[cC][oO][nN][sS][tT][rR][uU][cC][tT][oO][rR])$"
                       }
-                    }
+                    },
+                    "description": "Response headers with string values.",
+                    "examples": [
+                      {
+                        "Retry-After": "1"
+                      }
+                    ]
                   }
                 ]
               },
@@ -131,16 +221,28 @@
                       "delayMs": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 60000
+                        "maximum": 60000,
+                        "description": "Wait this many milliseconds before responding.",
+                        "examples": [250]
                       },
                       "text": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Plain text body. Omit json when using text."
                       },
-                      "json": {},
+                      "json": {
+                        "description": "JSON response body. Omit text when using json.",
+                        "examples": [
+                          {
+                            "available": true
+                          }
+                        ]
+                      },
                       "status": {
                         "type": "integer",
                         "minimum": 200,
-                        "maximum": 599
+                        "maximum": 599,
+                        "description": "HTTP status. Omit the body for 204, 205 and 304.",
+                        "examples": [200, 201, 503]
                       },
                       "headers": {
                         "type": "object",
@@ -160,7 +262,13 @@
                               "not": {
                                 "pattern": "^([cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|[cC][oO][nN][tT][eE][nN][tT]-[eE][nN][cC][oO][dD][iI][nN][gG]|[cC][oO][nN][tT][eE][nN][tT]-[lL][eE][nN][gG][tT][hH]|[tT][rR][aA][nN][sS][fF][eE][rR]-[eE][nN][cC][oO][dD][iI][nN][gG]|[kK][eE][eE][pP]-[aA][lL][iI][vV][eE]|[tT][rR][aA][iI][lL][eE][rR]|[uU][pP][gG][rR][aA][dD][eE]|[tT][eE]|[pP][rR][oO][xX][yY]-[cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|__[pP][rR][oO][tT][oO]__|[cC][oO][nN][sS][tT][rR][uU][cC][tT][oO][rR])$"
                               }
-                            }
+                            },
+                            "description": "Response headers with string values.",
+                            "examples": [
+                              {
+                                "Retry-After": "1"
+                              }
+                            ]
                           }
                         ]
                       }
@@ -196,11 +304,6 @@
                                 "not": {
                                   "enum": [204, 205, 304]
                                 }
-                              },
-                              "method": {
-                                "not": {
-                                  "const": "HEAD"
-                                }
                               }
                             }
                           }
@@ -216,16 +319,28 @@
                     "delayMs": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 60000
+                      "maximum": 60000,
+                      "description": "Wait this many milliseconds before responding.",
+                      "examples": [250]
                     },
                     "text": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Plain text body. Omit json when using text."
                     },
-                    "json": {},
+                    "json": {
+                      "description": "JSON response body. Omit text when using json.",
+                      "examples": [
+                        {
+                          "available": true
+                        }
+                      ]
+                    },
                     "status": {
                       "type": "integer",
                       "minimum": 200,
-                      "maximum": 599
+                      "maximum": 599,
+                      "description": "HTTP status. Omit the body for 204, 205 and 304.",
+                      "examples": [200, 201, 503]
                     },
                     "headers": {
                       "type": "object",
@@ -245,7 +360,13 @@
                             "not": {
                               "pattern": "^([cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|[cC][oO][nN][tT][eE][nN][tT]-[eE][nN][cC][oO][dD][iI][nN][gG]|[cC][oO][nN][tT][eE][nN][tT]-[lL][eE][nN][gG][tT][hH]|[tT][rR][aA][nN][sS][fF][eE][rR]-[eE][nN][cC][oO][dD][iI][nN][gG]|[kK][eE][eE][pP]-[aA][lL][iI][vV][eE]|[tT][rR][aA][iI][lL][eE][rR]|[uU][pP][gG][rR][aA][dD][eE]|[tT][eE]|[pP][rR][oO][xX][yY]-[cC][oO][nN][nN][eE][cC][tT][iI][oO][nN]|__[pP][rR][oO][tT][oO]__|[cC][oO][nN][sS][tT][rR][uU][cC][tT][oO][rR])$"
                             }
-                          }
+                          },
+                          "description": "Response headers with string values.",
+                          "examples": [
+                            {
+                              "Retry-After": "1"
+                            }
+                          ]
                         }
                       ]
                     }
@@ -281,18 +402,21 @@
                               "not": {
                                 "enum": [204, 205, 304]
                               }
-                            },
-                            "method": {
-                              "not": {
-                                "const": "HEAD"
-                              }
                             }
                           }
                         }
                       ]
                     }
                   ]
-                }
+                },
+                "description": "One response per subsequent match. The final response repeats.",
+                "examples": [
+                  [
+                    {
+                      "status": 201
+                    }
+                  ]
+                ]
               }
             },
             "additionalProperties": false,
@@ -326,13 +450,19 @@
                         "not": {
                           "enum": [204, 205, 304]
                         }
-                      },
-                      "method": {
-                        "not": {
-                          "const": "HEAD"
-                        }
                       }
                     }
+                  }
+                ],
+                "description": "Return a status, text or JSON. The status defaults to 200 for a body.",
+                "examples": [
+                  {
+                    "status": 503,
+                    "next": [
+                      {
+                        "status": 201
+                      }
+                    ]
                   }
                 ]
               }
@@ -385,10 +515,44 @@
           }
         ]
       },
-      "maxItems": 1000
+      "maxItems": 1000,
+      "description": "Routes to serve. Later routes win otherwise equal ties."
     }
   },
   "required": ["version", "routes"],
   "additionalProperties": false,
+  "title": "stubd fixture",
+  "description": "Mock HTTP routes and check their request counts with stubd run.",
+  "examples": [
+    {
+      "version": 1,
+      "routes": [
+        {
+          "name": "create-order",
+          "method": "POST",
+          "path": "/orders",
+          "match": {
+            "json": {
+              "amount": 5
+            }
+          },
+          "response": {
+            "status": 503,
+            "next": [
+              {
+                "status": 201,
+                "json": {
+                  "id": "order-1"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "times": 2
+          }
+        }
+      ]
+    }
+  ],
   "$defs": {}
 }

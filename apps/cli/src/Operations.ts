@@ -1,3 +1,4 @@
+import { counters } from "./RunReport";
 import { makeServer } from "@stubd/runtime";
 import { platform } from "#platform";
 import { Effect, Schema } from "effect";
@@ -202,7 +203,21 @@ export const examples = Object.fromEntries(
 
 export const temporary = Effect.fn("Operations.temporary")(function* (
   raw: unknown,
+  strictMode: boolean,
 ) {
   const fixture = yield* decodeFixture(raw);
-  return yield* makeServer(0, fixture).pipe(Effect.provide(platform));
+  const checks = counters(fixture, strictMode);
+  const enabled = strictMode || fixture.routes.some((route) => route.expect);
+  const server = yield* makeServer(
+    0,
+    fixture,
+    enabled ? checks.observe : undefined,
+  ).pipe(Effect.provide(platform));
+  // Initial replace returns rule IDs in fixture order, including unnamed routes.
+  const applied = server.initialResult;
+  if (!applied || applied.routes.length !== fixture.routes.length)
+    return yield* Effect.die("Missing initial fixture rules");
+  for (const [index, route] of applied.routes.entries())
+    checks.register(index, route.ruleId);
+  return { port: server.port, url: server.url, report: checks.report };
 });

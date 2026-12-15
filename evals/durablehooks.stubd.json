@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "routes": [
+    {
+      "name": "initial",
+      "method": "POST",
+      "path": "/handler",
+      "match": {
+        "headers": { "x-durablehooks-attempt": "1" },
+        "json": { "type": "invoice.paid" }
+      },
+      "expect": { "times": 1 },
+      "response": { "status": 503 }
+    },
+    {
+      "name": "retry",
+      "method": "POST",
+      "path": "/handler",
+      "match": {
+        "headers": { "x-durablehooks-attempt": "2" },
+        "json": { "type": "invoice.paid" }
+      },
+      "expect": { "times": 1 },
+      "response": { "status": 204 }
+    }
+  ]
+}

@@ -33,6 +33,15 @@ export const RuleData = S.Struct({
   ),
 );
 export type RuleData = typeof RuleData.Type;
-export type NamedRule = RuleData & { readonly name?: string };
+export const Expectation = S.Struct({
+  times: S.Int.check(S.isGreaterThanOrEqualTo(0)).annotate({
+    description: "Exact request count. Use zero to forbid a match.",
+    examples: [1, 2, 0],
+  }),
+});
+export type NamedRule = RuleData & {
+  readonly name?: string;
+  readonly expect?: typeof Expectation.Type;
+};
 export const Change = S.Literals(["created", "updated", "unchanged"]);
 export type Change = typeof Change.Type;

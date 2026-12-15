@@ -4,6 +4,7 @@ import * as Response from "./Response.js";
 import * as Rule from "./Rule.js";
 import { Schema as S } from "effect";
 import {
+  Expectation,
   RuleId,
   Conditions,
   validConditions,
@@ -177,7 +178,7 @@ export type RequestFilter = Omit<typeof Filter.Type, "path"> & {
 };
 export const Verify = S.Struct({
   ...Filter.fields,
-  times: S.Int.check(S.isGreaterThanOrEqualTo(0)),
+  ...Expectation.fields,
 }).check(validConditions);
 export const Wait = S.Struct({
   ...Filter.fields,

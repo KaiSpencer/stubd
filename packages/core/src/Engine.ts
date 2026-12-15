@@ -38,6 +38,7 @@ export type Trace = {
   revision?: number;
   ruleId?: string;
   explanations: string[];
+  rejected?: { ruleId: string; reason: string }[];
 };
 export type Resolve = (
   request: RequestView,
@@ -139,8 +140,10 @@ export const make = Effect.gen(function* () {
         }
         return Object.freeze(Decision.cases.Respond.make({ response }));
       }
-      if (trace && trace.explanations.length < maxExplanations)
+      if (trace && trace.explanations.length < maxExplanations) {
+        trace.rejected?.push({ ruleId: entry.ruleId, reason: issue });
         trace.explanations.push(entry.ruleId + " " + issue);
+      }
     }
     if (trace && !entries.length)
       trace.explanations.push("No rule for this method and path");
@@ -160,7 +163,11 @@ export const make = Effect.gen(function* () {
       );
       const prev = bucket.find((r) => r.identity === next.identity);
       if (prev) {
-        if (prev.rule.name) next.rule = { ...rule, name: prev.rule.name };
+        next.rule = {
+          ...rule,
+          ...(prev.rule.name ? { name: prev.rule.name } : {}),
+          ...(prev.rule.expect ? { expect: prev.rule.expect } : {}),
+        };
         next.sequence = prev.sequence;
         next.ruleId = prev.ruleId;
         if (
@@ -271,7 +278,11 @@ export const make = Effect.gen(function* () {
             e.rule.template === prev.rule.template
           ) {
             e.steps = prev.steps;
-            if (prev.priority === e.priority && prev.rule.name === rule.name)
+            if (
+              prev.priority === e.priority &&
+              prev.rule.name === rule.name &&
+              Equal.equals(prev.rule.expect, rule.expect)
+            )
               unchanged++;
             else updated++;
           } else updated++;

@@ -4,11 +4,35 @@ import { Delay, Status, Headers, bodyIssue, bodyless } from "./Behavior.js";
 // CLI and MCP flatten these fields into a command. SDK callers pass them
 // as a separate object. Both shapes use the same cross-field checks.
 export const ResponseBody = S.Struct({
-  delayMs: S.optionalKey(Delay),
-  text: S.optionalKey(S.String),
-  json: S.optionalKey(S.Json),
-  status: S.optionalKey(Status),
-  headers: S.optionalKey(Headers),
+  delayMs: S.optionalKey(
+    Delay.annotate({
+      description: "Wait this many milliseconds before responding.",
+      examples: [250],
+    }),
+  ),
+  text: S.optionalKey(
+    S.String.annotate({
+      description: "Plain text body. Omit json when using text.",
+    }),
+  ),
+  json: S.optionalKey(
+    S.Json.annotate({
+      description: "JSON response body. Omit text when using json.",
+      examples: [{ available: true }],
+    }),
+  ),
+  status: S.optionalKey(
+    Status.annotate({
+      description: "HTTP status. Omit the body for 204, 205 and 304.",
+      examples: [200, 201, 503],
+    }),
+  ),
+  headers: S.optionalKey(
+    Headers.annotate({
+      description: "Response headers with string values.",
+      examples: [{ "Retry-After": "1" }],
+    }),
+  ),
 });
 export type ResponseBody = typeof ResponseBody.Type;
 
@@ -48,7 +72,6 @@ export const validResponse = S.makeFilter(responseIssue, {
         oneOf: [{ required: ["text"] }, { required: ["json"] }],
         properties: {
           status: { not: { enum: bodyless } },
-          method: { not: { const: "HEAD" } },
         },
       },
     ],
@@ -62,7 +85,13 @@ export type ResponseOptions = Step & {
 export const RouteResponse = S.Struct({
   ...ResponseBody.fields,
   template: S.optionalKey(S.Boolean),
-  next: S.optionalKey(S.NonEmptyArray(ResponseBody.check(validResponse))),
+  next: S.optionalKey(
+    S.NonEmptyArray(ResponseBody.check(validResponse)).annotate({
+      description:
+        "One response per subsequent match. The final response repeats.",
+      examples: [[{ status: 201 }]],
+    }),
+  ),
 });
 export type RouteResponse = typeof RouteResponse.Type;
 export const sequenceIssue = (
@@ -80,6 +109,7 @@ export const validSequence = S.makeFilter(sequenceIssue, {
   toJsonSchema: () => ({
     if: { properties: { method: { const: "HEAD" } }, required: ["method"] },
     then: {
+      not: { anyOf: [{ required: ["text"] }, { required: ["json"] }] },
       properties: {
         next: {
           items: {

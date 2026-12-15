@@ -1,0 +1,26 @@
+{
+  "$schema": "https://stubd.vercel.app/schemas/v1.json",
+  "version": 1,
+  "routes": [
+    {
+      "name": "metadata",
+      "method": "GET",
+      "path": "/stubd-example",
+      "response": {
+        "status": 503,
+        "next": [
+          {
+            "json": {
+              "name": "stubd-example",
+              "dist-tags": { "latest": "1.2.3" },
+              "versions": {
+                "1.2.3": { "name": "stubd-example", "version": "1.2.3" }
+              }
+            }
+          }
+        ]
+      },
+      "expect": { "times": 2 }
+    }
+  ]
+}
