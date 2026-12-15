@@ -1,19 +1,17 @@
+import { type CompiledMatcher, compileMatcher } from "./CompiledMatcher.js";
+import { candidates, order } from "./Precedence.js";
+import { responseSteps } from "./ResponseSteps.js";
 import { Effect, Equal, HashMap, Option, Ref, Schema as S } from "effect";
 import {
   type Change,
   type RuleData,
   Decision,
-  normalize,
-  parameter,
-  label,
-  pathMatches,
   parseQuery,
   checkFields,
   checkBody,
   needsJson,
   isJsonType,
   type Evidence,
-  type Conditions,
 } from "./RuleData.js";
 export * from "./RuleData.js";
 export const RequestView = S.Struct({
@@ -39,107 +37,13 @@ export type Resolve = (
   trace?: Trace,
 ) => Effect.Effect<Decision, EngineClosed | BodyUnavailable>;
 const unmatched = Object.freeze(Decision.cases.Unmatched.make({}));
-function leaves(value: S.Json): number {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    return 1;
-  return Math.max(
-    1,
-    Object.values(value).reduce<number>((n, v) => n + leaves(v), 0),
-  );
-}
-function weight(o: Conditions) {
-  return (
-    Object.values(o.query ?? {}).reduce(
-      (n, v) => n + (typeof v === "string" ? 1 : v.length),
-      0,
-    ) +
-    Object.keys(o.headers ?? {}).length +
-    (o.json !== undefined
-      ? leaves(o.json)
-      : o.jsonExact !== undefined
-        ? leaves(o.jsonExact)
-        : 0)
-  );
-}
-function bodySummary(o: Conditions) {
-  const kind = o.json !== undefined ? "json" : "jsonExact";
-  const value = o[kind];
-  if (value === undefined) return [];
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    return [kind];
-  const keys = Object.keys(value);
-  return keys.length ? keys.map((key) => kind + "." + label(key)) : [kind];
-}
-const compile = (rule: RuleData, sequence: number) => {
-  const { method, path } = rule.match;
-  const { priority = 0, ...conditions } = normalize(rule.match.options ?? {});
-  const parts = path.split("/");
-  const params = parts.filter(parameter).length;
-  // Parameter names are labels. Use null so a literal colon stays distinct.
-  const shape = parts.map((p) => (parameter(p) ? null : p));
-  const identity = JSON.stringify([shape, conditions]);
-  const bucket = method + (params ? " template " + parts.length : " " + path);
-  const summary = [
-    ...Object.keys(conditions.query ?? {}).map((k) => "query." + label(k)),
-    ...Object.keys(conditions.headers ?? {}).map((k) => "header." + k),
-    ...bodySummary(conditions),
-  ];
-  return {
-    method,
-    path,
-    identity,
-    bucket,
-    params,
-    conditions,
-    summary: Object.freeze(summary),
-    priority,
-    score: weight(conditions),
-    sequence,
-    ruleId: "r" + sequence,
-    // Each compiled matcher owns its own progress. Replacements get a fresh cursor.
-    responses: Object.freeze(
-      rule.behavior._tag === "Sequence"
-        ? ([rule.behavior.response, ...rule.behavior.next] as const)
-        : ([rule.behavior.response] as const),
-    ),
-    cursor: 0,
-  };
+type Entry = CompiledMatcher & {
+  readonly sequence: number;
+  readonly ruleId: string;
+  readonly steps: ReturnType<typeof responseSteps>;
 };
-type Entry = ReturnType<typeof compile>;
-const currentResponse = (entry: Entry) =>
-  entry.responses[entry.cursor] ?? entry.responses[0];
 type Rules = HashMap.HashMap<string, readonly Entry[]>;
-const order = (a: Entry, b: Entry) =>
-  b.priority - a.priority ||
-  a.params - b.params ||
-  b.score - a.score ||
-  Number(b.conditions.jsonExact !== undefined) -
-    Number(a.conditions.jsonExact !== undefined) ||
-  b.sequence - a.sequence;
-const candidates = (rules: Rules, method: string, path: string) => {
-  const exact = Option.getOrElse(
-    HashMap.get(rules, method + " " + path),
-    () => [],
-  );
-  const patterns = HashMap.get(
-    rules,
-    method + " template " + path.split("/").length,
-  );
-  if (Option.isNone(patterns)) return exact;
-  // Both buckets are already ordered. Merge without re-sorting on every hit.
-  const result: Entry[] = [];
-  let index = 0;
-  for (const pattern of patterns.value) {
-    if (!pathMatches(pattern.path, path)) continue;
-    let literal = exact[index];
-    while (literal && order(literal, pattern) < 0) {
-      result.push(literal);
-      literal = exact[++index];
-    }
-    result.push(pattern);
-  }
-  return result.concat(exact.slice(index));
-};
+
 export const make = Effect.gen(function* () {
   const state = yield* Ref.make(Option.some<Rules>(HashMap.empty()));
   let sequence = 0;
@@ -180,8 +84,7 @@ export const make = Effect.gen(function* () {
       if (!issue) {
         if (trace) trace.ruleId = entry.ruleId;
         // Reserve the winning step synchronously after any lazy body read.
-        const response = currentResponse(entry);
-        if (entry.cursor + 1 < entry.responses.length) entry.cursor++;
+        const response = entry.steps.reserve();
         return Object.freeze(Decision.cases.Respond.make({ response }));
       }
       if (trace && trace.explanations.length < 5)
@@ -198,25 +101,31 @@ export const make = Effect.gen(function* () {
           Option.none<{ action: Change; ruleId: string }>(),
           current,
         ] as const;
-      const next = compile(rule, sequence + 1);
+      const matcher = compileMatcher(rule.match);
       const bucket = Option.getOrElse(
-        HashMap.get(current.value, next.bucket),
+        HashMap.get(current.value, matcher.bucket),
         () => [],
       );
-      const prev = bucket.find((r) => r.identity === next.identity);
-      if (prev) {
-        next.sequence = prev.sequence;
-        next.ruleId = prev.ruleId;
-        if (
-          prev.priority === next.priority &&
-          prev.path === next.path &&
-          Equal.equals(prev.responses, next.responses)
-        )
-          return [
-            Option.some({ action: "unchanged" as const, ruleId: prev.ruleId }),
-            current,
-          ] as const;
-      } else sequence++;
+      const prev = bucket.find((r) => r.identity === matcher.identity);
+      const steps = responseSteps(rule.behavior);
+      if (
+        prev &&
+        prev.priority === matcher.priority &&
+        prev.path === matcher.path &&
+        Equal.equals(prev.steps.responses, steps.responses)
+      )
+        return [
+          Option.some({ action: "unchanged" as const, ruleId: prev.ruleId }),
+          current,
+        ] as const;
+
+      const rank = prev?.sequence ?? ++sequence;
+      const next: Entry = {
+        ...matcher,
+        steps,
+        sequence: rank,
+        ruleId: "r" + rank,
+      };
       const entries = [...bucket.filter((r) => r !== prev), next].sort(order);
       return [
         Option.some({
@@ -239,7 +148,7 @@ export const make = Effect.gen(function* () {
       .map((entry) => ({
         method: entry.method,
         path: entry.path,
-        status: currentResponse(entry).status,
+        status: entry.steps.peek().status,
         priority: entry.priority,
         ruleId: entry.ruleId,
         conditions: entry.summary,
