@@ -1,25 +1,47 @@
 import { mkdirSync, rmSync, copyFileSync, chmodSync } from "node:fs";
-import { resolve } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import workspace from "../package.json";
 import base from "../tsconfig.base.json";
 import manifest from "../packages/stubd/package.json";
 
 const cli = "apps/cli/src/main.ts";
-const sdk = ["packages/stubd/src/index.ts", "packages/stubd/src/effect.ts"];
-const declarations = [
-  ...sdk,
-  "packages/stubd/src/Routes.ts",
-  "packages/core/src/Model.ts",
-  "packages/core/src/Matcher.ts",
-  "packages/core/src/Behavior.ts",
-  "packages/core/src/ResponseInput.ts",
-  "packages/core/src/Decision.ts",
-  "packages/core/src/RuleData.ts",
-  "packages/core/src/Rule.ts",
-  "packages/core/src/Http.ts",
-  "packages/core/src/Response.ts",
-  "packages/core/src/Errors.ts",
-];
+const sdk = Object.values(manifest.exports).map((path) =>
+  resolve("packages/stubd", path),
+);
+const { catalog } = workspace.workspaces;
+
+// Bun also emits declarations for implementation imports. Follow only the
+// public .d.ts graph, including type-only re-exports and inline import types.
+export function publicDeclarations(root: string) {
+  const entries = sdk.map((source) =>
+    resolve(root, relative("packages", source).replace(/\.ts$/, ".d.ts")),
+  );
+  const result = Bun.spawnSync(
+    [
+      resolve("node_modules/.bin/tsc"),
+      "--ignoreConfig",
+      "--listFilesOnly",
+      "--module",
+      "nodenext",
+      "--noLib",
+      "--types",
+      "",
+      ...entries,
+    ],
+    { stderr: "inherit" },
+  );
+  if (result.exitCode !== 0) throw new Error(result.stdout.toString());
+  const files = result.stdout.toString().trimEnd().split(/\r?\n/);
+  for (const entry of entries)
+    if (!files.includes(entry))
+      throw new Error("Missing declaration: " + entry);
+  return files
+    .filter(
+      (file) => file.startsWith(resolve(root) + sep) && file.endsWith(".d.ts"),
+    )
+    .map((file) => relative(root, file));
+}
+
 function run(args: string[], cwd = process.cwd()) {
   const result = Bun.spawnSync([process.execPath, ...args], {
     cwd,
@@ -52,7 +74,7 @@ export async function buildPackage(dir: string) {
   );
   run([
     "build",
-    ...declarations,
+    ...sdk,
     "--target=node",
     "--packages",
     "external",
@@ -62,10 +84,9 @@ export async function buildPackage(dir: string) {
     decl,
   ]);
   // Preserve the relative imports Bun emits between the SDK and its schema types.
-  for (const source of declarations) {
-    const file = source.slice(0, -".ts".length);
-    const dest = out + "/types/" + file.slice("packages/".length) + ".d.ts";
-    await Bun.write(dest, Bun.file(resolve(decl, file + ".d.ts")));
+  const root = resolve(decl, "packages");
+  for (const file of publicDeclarations(root)) {
+    await Bun.write(resolve(out, "types", file), Bun.file(resolve(root, file)));
   }
   // The CLI starts a fresh Node process per command. Only SDKs share the caller's Effect runtime.
   run(["build", cli, "--target=node", "--outfile", out + "/cli.js"]);
@@ -119,7 +140,11 @@ export async function buildPackage(dir: string) {
         bin: { stubd: "./cli.js" },
 
         exports: { ".": entry("index"), "./effect": entry("effect") },
-        dependencies: workspace.workspaces.catalog,
+        dependencies: {
+          effect: catalog.effect,
+          "@effect/platform-bun": catalog["@effect/platform-bun"],
+          "@effect/platform-node": catalog["@effect/platform-node"],
+        },
       },
       null,
       2,
