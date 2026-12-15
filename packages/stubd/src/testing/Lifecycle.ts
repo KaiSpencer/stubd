@@ -58,20 +58,3 @@ export function runFixture(
       .finally(() => api.close());
   });
 }
-
-// A zero-argument test callback avoids the runners' done-callback convention.
-export function withStub(
-  use: (api: StubServer) => Promise<void>,
-  options: StubdOptions = {},
-) {
-  return () =>
-    runFixture(
-      options,
-      use,
-      () => false,
-      (summary) => {
-        console.error(summary);
-        return Promise.resolve();
-      },
-    );
-}

@@ -124,8 +124,7 @@ const suites = [
   ],
   [
     "jest",
-    // Babel 7.29.20 requires an unpublished @babel/helpers. Scope the pin to this test project.
-    [peer("jest"), peer("@jest/globals"), "@babel/core@7.29.19"],
+    [peer("jest"), peer("@jest/globals")],
     "jest.test.mjs",
     "orders.test.mjs",
   ],

@@ -3,25 +3,32 @@
 Install `npm install -D stubd jest @jest/globals` with matching Jest 30 versions (30.5.2 or later). Use the Node test environment with real timers. Save as `orders.test.mjs` and run `node --experimental-vm-modules node_modules/jest/bin/jest.js orders.test.mjs`. This example uses [Jest ESM support](https://jestjs.io/docs/ecmascript-modules).
 
 ```js
-import { test, expect, withStub } from "stubd/jest";
+import { test, expect } from "stubd/jest";
 
-test(
-  "creates an order",
-  withStub(
-    async (api) => {
-      await api.post("/orders", { status: 201 });
-      const response = await fetch(api.url + "/orders", { method: "POST" });
-      expect(response.status).toBe(201);
-      await expect(api).toHaveReceived("POST", "/orders");
-      await expect(api).toHaveNoUnmatchedRequests();
-    },
-    { strict: true },
-  ),
-);
+test("creates an order", async ({ api }) => {
+  await api.post("/orders", { status: 201 });
+  const response = await fetch(api.url + "/orders", { method: "POST" });
+  expect(response.status).toBe(201);
+  await expect(api).toHaveReceived("POST", "/orders");
+  await expect(api).toHaveNoUnmatchedRequests();
+});
 ```
 
-`test` and `expect` come from `@jest/globals`. Each invocation of the wrapped callback gets a fresh loopback server, including retries and concurrent tests. Pass `api.url` to your client. The callback owns the listener until it settles.
+Each test gets a fresh loopback server, including concurrent tests and retries. Pass `api.url` to your client. The fixture closes the server when your callback settles. Always await the stubd matchers.
 
-Pass `{ fixture: shop, strict: true }` as the second argument to `withStub` to preload a parsed [fixture](/guides/fixtures) and fail on unexpected requests. Both options are optional. The count matcher defaults to exactly one request, including unmatched calls. Pass `{ times: 2 }` as its third argument to check a retry. Wait for background work first. Exact counts and strict mode fail after history eviction (more than 100 requests since the last clear).
+The stubd `test` export supports `.concurrent`, `.only`, `.skip`, `.todo` and a numeric timeout as the third argument. For other runner features such as `.each`, use the native test function with the [standalone SDK](/guides/javascript).
+
+## Load a scenario
+
+```js
+import { test as base, stubdFixtures, expect } from "stubd/jest";
+import shop from "./shop.stubd.json" with { type: "json" };
+
+const test = base.extend(stubdFixtures({ strict: true, fixture: shop }));
+```
+
+Here `.extend` configures the stubd fixture only. Both options are optional. Supply a parsed [fixture](/guides/fixtures) to preload routes and enable strict mode to fail on unmatched requests.
+
+The count matcher defaults to exactly one request, including unmatched calls. Pass `{ times: 2 }` as its third argument to check a retry. Wait for background work first. Exact counts and strict mode fail after history eviction (more than 100 requests since the last clear).
 
 On failure, Jest logs request methods, status codes, rule IDs and mismatch reasons. The summary omits actual paths, header values, query values and bodies.

@@ -16,8 +16,9 @@ a runtime. The CLI runs in its own process and can bundle its dependencies.
 The npm command runs on Node. The standalone AOT executable is a separate
 build, outside the npm package.
 
-Expose native fixtures through `stubd/vitest` and `stubd/playwright`. For
-`stubd/bun` and `stubd/jest`, wrap the native test callback with `withStub`.
+Expose the same `async ({ api })` callback across all four runners. Vitest and
+Playwright provide native fixtures. The Bun and Jest adapters register a
+zero-argument callback so runners await the fixture lifecycle and cleanup.
 All four use the public Promise SDK and the consuming project's runner.
 Bun provides `bun:test` at runtime. Other runners are optional peers.
 

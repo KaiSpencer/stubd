@@ -1,4 +1,5 @@
-import { expect, test } from "@jest/globals";
+import { expect, test as base } from "@jest/globals";
+import { fixtureTest, type FixtureTest } from "./testing/FixtureTest.js";
 import { matchers, type StubdMatchers } from "./testing/Assertions.js";
 
 declare module "expect" {
@@ -7,5 +8,7 @@ declare module "expect" {
 }
 
 expect.extend(matchers);
-export { expect, test };
-export { withStub, type StubdOptions } from "./testing/Lifecycle.js";
+export { expect };
+export const test: FixtureTest = fixtureTest(base);
+export { stubdFixtures } from "./testing/FixtureTest.js";
+export type { StubdOptions, StubdFixtures } from "./testing/Lifecycle.js";

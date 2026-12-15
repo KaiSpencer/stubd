@@ -111,7 +111,7 @@ Each run gets a free port and closes the mock when the command exits. For live e
 
 ## In tests
 
-Use [Vitest](https://stubd.vercel.app/recipes/vitest) or [Playwright](https://stubd.vercel.app/recipes/playwright) with an isolated server per test. Install `stubd` alongside your runner. Import from `stubd/playwright` instead for Playwright Test.
+Import `test` and `expect` from `stubd/vitest`, `stubd/playwright`, `stubd/bun` or `stubd/jest`. Each test gets an isolated server and automatic cleanup. See the setup guides for [Vitest](https://stubd.vercel.app/recipes/vitest), [Playwright](https://stubd.vercel.app/recipes/playwright), [Bun](https://stubd.vercel.app/recipes/bun) and [Jest ESM](https://stubd.vercel.app/recipes/jest).
 
 ```ts
 import { test, expect } from "stubd/vitest"
@@ -122,18 +122,6 @@ test("creates one order", async ({ api }) => {
   expect(response.status).toBe(201)
   await expect(api).toHaveReceived("POST", "/orders")
 })
-```
-
-For [Bun](https://stubd.vercel.app/recipes/bun) and [Jest](https://stubd.vercel.app/recipes/jest), wrap the test callback with `withStub`. Jest uses `stubd/jest` with ESM support.
-
-```ts
-import { test, expect, withStub } from "stubd/bun"
-
-test("checks stock", withStub(async (api) => {
-  await api.get("/stock", { status: 200 })
-  expect((await fetch(api.url + "/stock")).status).toBe(200)
-  await expect(api).toHaveReceived("GET", "/stock")
-}, { strict: true }))
 ```
 
 ### Standalone SDK

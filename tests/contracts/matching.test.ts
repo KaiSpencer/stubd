@@ -1,4 +1,5 @@
-import { expect, test, withStub } from "stubd/bun";
+import { test } from "bun:test";
+import { expect, test as apiTest } from "stubd/bun";
 import { rejects } from "node:assert/strict";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { Http, Rule, Response as Reply, stub } from "stubd";
@@ -172,9 +173,9 @@ testEffect(
   }),
 );
 
-test(
+apiTest(
   "a tie uses creation order and replacing an older rule keeps its rank",
-  withStub(async (api) => {
+  async ({ api }) => {
     const a = { query: { a: "1" } };
     const b = { query: { b: "2" } };
     const { url } = await api.get("/search", { status: 200 }, a);
@@ -185,7 +186,7 @@ test(
     await api.get("/search", { status: 203 }, { query: { a: "1", b: "2" } });
     expect((await fetch(target)).status).toBe(203);
     await expect(api).toHaveReceived("GET", "/search", { times: 2 });
-  }),
+  },
 );
 
 testEffect(
@@ -219,9 +220,9 @@ testEffect(
   }),
 );
 
-test(
+apiTest(
   "only the winning rule advances its response sequence",
-  withStub(async (api) => {
+  async ({ api }) => {
     const path = "/orders/:id";
     const fallback = await api.post(path, {
       status: 403,
@@ -254,5 +255,5 @@ test(
     expect(await post(5, true)).toBe(503);
     expect(await post(6, true)).toBe(202);
     await expect(api).toHaveNoUnmatchedRequests();
-  }),
+  },
 );

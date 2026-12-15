@@ -3,25 +3,32 @@
 Install `bun add -d stubd`. Save as `orders.test.mjs` and run `bun test orders.test.mjs` with Bun 1.4.5 or later. For TypeScript, install `@types/bun` too.
 
 ```js
-import { test, expect, withStub } from "stubd/bun";
+import { test, expect } from "stubd/bun";
 
-test(
-  "creates an order",
-  withStub(
-    async (api) => {
-      await api.post("/orders", { status: 201 });
-      const response = await fetch(api.url + "/orders", { method: "POST" });
-      expect(response.status).toBe(201);
-      await expect(api).toHaveReceived("POST", "/orders");
-      await expect(api).toHaveNoUnmatchedRequests();
-    },
-    { strict: true },
-  ),
-);
+test("creates an order", async ({ api }) => {
+  await api.post("/orders", { status: 201 });
+  const response = await fetch(api.url + "/orders", { method: "POST" });
+  expect(response.status).toBe(201);
+  await expect(api).toHaveReceived("POST", "/orders");
+  await expect(api).toHaveNoUnmatchedRequests();
+});
 ```
 
-`test` and `expect` come from `bun:test`. Always await the stubd matchers. `withStub` creates a fresh loopback server each time Bun invokes the callback and closes it when the callback settles. Pass `api.url` to the client under test. Concurrent tests can use separate clients.
+Each test gets a fresh loopback server, including concurrent tests and retries. Pass `api.url` to your client. The fixture closes the server when your callback settles. Always await the stubd matchers.
 
-Pass `{ fixture: shop, strict: true }` as the second argument to preload a parsed [fixture](/guides/fixtures) and fail on unexpected requests. Both options are optional. The count matcher defaults to exactly one request, including unmatched calls. Pass `{ times: 2 }` as its third argument to check a retry. Wait for background work first. Exact counts and strict mode fail after history eviction (more than 100 requests since the last clear).
+The stubd `test` export supports `.concurrent`, `.only`, `.skip`, `.todo` and a numeric timeout as the third argument. For other runner features such as `.each`, use the native test function with the [standalone SDK](/guides/javascript).
+
+## Load a scenario
+
+```js
+import { test as base, stubdFixtures, expect } from "stubd/bun";
+import shop from "./shop.stubd.json" with { type: "json" };
+
+const test = base.extend(stubdFixtures({ strict: true, fixture: shop }));
+```
+
+Here `.extend` configures the stubd fixture only. Both options are optional. Supply a parsed [fixture](/guides/fixtures) to preload routes and enable strict mode to fail on unmatched requests.
+
+The count matcher defaults to exactly one request, including unmatched calls. Pass `{ times: 2 }` as its third argument to check a retry. Wait for background work first. Exact counts and strict mode fail after history eviction (more than 100 requests since the last clear).
 
 On failure, check stderr for request methods, status codes, rule IDs and mismatch reasons. The summary omits actual paths, header values, query values and bodies.
