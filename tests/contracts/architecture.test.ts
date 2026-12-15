@@ -23,6 +23,8 @@ const layers: Record<string, readonly string[]> = {
 };
 // Optional runner imports belong only in their respective public entry points.
 const adapterImports: Record<string, string> = {
+  "packages/stubd/bun.ts": "bun:test",
+  "packages/stubd/jest.ts": "@jest/globals",
   "packages/stubd/vitest.ts": "vitest",
   "packages/stubd/playwright.ts": "@playwright/test",
   "packages/stubd/testing/Lifecycle.ts": "stubd",

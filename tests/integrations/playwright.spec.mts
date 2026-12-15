@@ -25,6 +25,16 @@ const strict = base
       },
     }),
   );
+for (const attempt of [1, 2]) {
+  strict(
+    "starts with fresh history and sequence " + attempt,
+    async ({ api }) => {
+      expect(await api.requests()).toEqual([]);
+      expect((await fetch(api.url + "/items")).status).toBe(503);
+      expect((await fetch(api.url + "/items")).status).toBe(200);
+    },
+  );
+}
 strict("browser upstream", async ({ api, page, tenant }) => {
   expect(tenant).toBe("shop");
   const app = createServer((_req, res) => {
@@ -53,15 +63,6 @@ test("permissive", async ({ api }) => {
   await fetch(api.url + "/miss");
   await expect(api).not.toHaveNoUnmatchedRequests();
 });
-test.skip("skip", ({ api }) => Promise.reject(Error(api.url)));
-test.describe("retries", () => {
-  test.describe.configure({ retries: 1 });
-  strict("retry", async ({ api }, info) => {
-    expect((await fetch(api.url + "/items")).status).toBe(503);
-    if (!info.retry) throw Error("retry me");
-  });
-});
-
 test("explains incorrect counts", async ({ api }) => {
   await expect(
     expect(api).toHaveReceived("GET", "/missing", { times: 2 }),
@@ -74,14 +75,6 @@ test("negation cannot mask incomplete history", async ({ api }) => {
     expect(api).not.toHaveReceived("GET", "/miss"),
   ).rejects.toMatchObject({ _tag: "HistoryIncomplete", dropped: 1 });
 });
-
-strict(
-  "strict mode rejects an unmatched request at teardown",
-  async ({ api }) => {
-    await fetch(api.url + "/miss");
-    test.fail();
-  },
-);
 
 base(
   "attaches redacted diagnostics without replacing the failure",
@@ -107,5 +100,29 @@ base(
       ?.body?.toString();
     expect(output).toContain("POST → 404 unmatched");
     expect(output).not.toContain("secret-");
+    // Reuse the same fixture after the rejected callback, without making the runner retry.
+    await api(
+      {},
+      async (server) => {
+        expect(await server.requests()).toEqual([]);
+      },
+      info,
+    );
+  },
+);
+
+base(
+  "strict mode rejects unmatched requests during teardown",
+  async ({}, info) => {
+    const { api } = stubdFixtures({ strict: true });
+    await expect(
+      api(
+        {},
+        async (server) => {
+          await fetch(server.url + "/miss");
+        },
+        info,
+      ),
+    ).rejects.toThrow("unmatched requests exactly 0 times, received 1");
   },
 );

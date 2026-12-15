@@ -1,6 +1,6 @@
 import { test as base, expect, type TestAPI, type TestContext } from "vitest";
-import type { StubServer, RequestFilter } from "./index.js";
-import { matchers, type CountOptions } from "./testing/Assertions.js";
+import type { StubServer } from "./index.js";
+import { matchers, type StubdMatchers } from "./testing/Assertions.js";
 import {
   runFixture,
   type StubdFixtures,
@@ -9,15 +9,8 @@ import {
 
 declare module "vitest" {
   // Vitest requires both original generic names for declaration merging.
-  // oxlint-disable-next-line typescript/no-unused-vars
-  interface Matchers<R, T> {
-    toHaveReceived(
-      method: NonNullable<RequestFilter["method"]>,
-      path: string,
-      options?: CountOptions,
-    ): Promise<void>;
-    toHaveNoUnmatchedRequests(): Promise<void>;
-  }
+  // oxlint-disable-next-line typescript/no-unused-vars, typescript/no-empty-object-type
+  interface Matchers<R, T> extends StubdMatchers {}
 }
 expect.extend(matchers);
 export { expect };

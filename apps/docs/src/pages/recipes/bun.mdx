@@ -1,0 +1,27 @@
+# Mock an HTTP API in Bun tests
+
+Install `bun add -d stubd`. Save as `orders.test.mjs` and run `bun test orders.test.mjs` with Bun 1.4.5 or later. For TypeScript, install `@types/bun` too.
+
+```js
+import { test, expect, withStub } from "stubd/bun";
+
+test(
+  "creates an order",
+  withStub(
+    async (api) => {
+      await api.post("/orders", { status: 201 });
+      const response = await fetch(api.url + "/orders", { method: "POST" });
+      expect(response.status).toBe(201);
+      await expect(api).toHaveReceived("POST", "/orders");
+      await expect(api).toHaveNoUnmatchedRequests();
+    },
+    { strict: true },
+  ),
+);
+```
+
+`test` and `expect` come from `bun:test`. Always await the stubd matchers. `withStub` creates a fresh loopback server each time Bun invokes the callback and closes it when the callback settles. Pass `api.url` to the client under test. Concurrent tests can use separate clients.
+
+Pass `{ fixture: shop, strict: true }` as the second argument to preload a parsed [fixture](/guides/fixtures) and fail on unexpected requests. Both options are optional. The count matcher defaults to exactly one request, including unmatched calls. Pass `{ times: 2 }` as its third argument to check a retry. Wait for background work first. Exact counts and strict mode fail after history eviction (more than 100 requests since the last clear).
+
+On failure, check stderr for request methods, status codes, rule IDs and mismatch reasons. The summary omits actual paths, header values, query values and bodies.

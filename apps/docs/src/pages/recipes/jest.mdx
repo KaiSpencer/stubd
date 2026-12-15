@@ -1,0 +1,27 @@
+# Mock an HTTP API in Jest
+
+Install `npm install -D stubd jest @jest/globals` with matching Jest 30 versions (30.5.2 or later). Use the Node test environment with real timers. Save as `orders.test.mjs` and run `node --experimental-vm-modules node_modules/jest/bin/jest.js orders.test.mjs`. This example uses [Jest ESM support](https://jestjs.io/docs/ecmascript-modules).
+
+```js
+import { test, expect, withStub } from "stubd/jest";
+
+test(
+  "creates an order",
+  withStub(
+    async (api) => {
+      await api.post("/orders", { status: 201 });
+      const response = await fetch(api.url + "/orders", { method: "POST" });
+      expect(response.status).toBe(201);
+      await expect(api).toHaveReceived("POST", "/orders");
+      await expect(api).toHaveNoUnmatchedRequests();
+    },
+    { strict: true },
+  ),
+);
+```
+
+`test` and `expect` come from `@jest/globals`. Each invocation of the wrapped callback gets a fresh loopback server, including retries and concurrent tests. Pass `api.url` to your client. The callback owns the listener until it settles.
+
+Pass `{ fixture: shop, strict: true }` as the second argument to `withStub` to preload a parsed [fixture](/guides/fixtures) and fail on unexpected requests. Both options are optional. The count matcher defaults to exactly one request, including unmatched calls. Pass `{ times: 2 }` as its third argument to check a retry. Wait for background work first. Exact counts and strict mode fail after history eviction (more than 100 requests since the last clear).
+
+On failure, Jest logs request methods, status codes, rule IDs and mismatch reasons. The summary omits actual paths, header values, query values and bodies.

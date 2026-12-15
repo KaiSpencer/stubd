@@ -124,6 +124,18 @@ test("creates one order", async ({ api }) => {
 })
 ```
 
+For [Bun](https://stubd.vercel.app/recipes/bun) and [Jest](https://stubd.vercel.app/recipes/jest), wrap the test callback with `withStub`. Jest uses `stubd/jest` with ESM support.
+
+```ts
+import { test, expect, withStub } from "stubd/bun"
+
+test("checks stock", withStub(async (api) => {
+  await api.get("/stock", { status: 200 })
+  expect((await fetch(api.url + "/stock")).status).toBe(200)
+  await expect(api).toHaveReceived("GET", "/stock")
+}, { strict: true }))
+```
+
 ### Standalone SDK
 
 Install the SDK with `npm install -D stubd`. Each test gets a free port and

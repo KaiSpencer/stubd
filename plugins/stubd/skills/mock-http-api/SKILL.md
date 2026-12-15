@@ -41,4 +41,5 @@ Run setup, the client and cleanup in one shell. Adapt this synthetic smoke test 
 ## Keep a regression test
 
 - For Vitest in Node or Playwright Test, import `test` and `expect` from `stubd/vitest` or `stubd/playwright`. Use the per-test `api` fixture and pass `api.url` to the client. For an existing extended test, compose `base.extend(stubdFixtures({ strict: true, fixture: scenario }))` with a parsed scenario. The fixture owns cleanup.
+- For Bun test or Jest ESM, import `test`, `expect` and `withStub` from `stubd/bun` or `stubd/jest`. Use `test(name, withStub(async (api) => { /* exercise the client */ }, { strict: true }))`. Pass a parsed `fixture` alongside `strict` for reusable scenarios.
 - Assert the application result, then `await expect(api).toHaveReceived("GET", "/items", { times: 2 })`. Inspect stderr or the Playwright **stubd requests** attachment on failure. Wait for background work before counting.

@@ -16,10 +16,10 @@ a runtime. The CLI runs in its own process and can bundle its dependencies.
 The npm command runs on Node. The standalone AOT executable is a separate
 build, outside the npm package.
 
-Expose runner fixtures through `stubd/vitest` and `stubd/playwright`. Both
-entry points import the public Promise SDK and use the consuming project's
-runner as an optional peer. This keeps the runner instance shared with the
-test and lets SDK and CLI consumers install neither framework.
+Expose native fixtures through `stubd/vitest` and `stubd/playwright`. For
+`stubd/bun` and `stubd/jest`, wrap the native test callback with `withStub`.
+All four use the public Promise SDK and the consuming project's runner.
+Bun provides `bun:test` at runtime. Other runners are optional peers.
 
 ## Consequences
 

@@ -51,10 +51,12 @@ assert(
   "Unknown version channel",
 );
 assert(
-  !selected || selected === "vitest" || selected === "playwright",
+  !selected || ["vitest", "playwright", "jest", "bun"].includes(selected),
   "Unknown runner",
 );
 
+// Bun 1.4.5 declarations refer to node:util types introduced after @types/node 24.
+const bunTypes = "@types/bun@" + workspace.devDependencies["@types/bun"];
 const install = (dir: string, ...packages: string[]) =>
   run(
     [
@@ -65,7 +67,7 @@ const install = (dir: string, ...packages: string[]) =>
       "--no-audit",
       ...(channel === "latest" ? [] : ["--prefer-offline"]),
       resolve("dist/stubd.tgz"),
-      "@types/node@24",
+      packages.includes(bunTypes) ? "@types/node@26" : "@types/node@24",
       ...packages,
     ],
     dir,
@@ -78,7 +80,9 @@ const typecheck = (dir: string, ...files: string[]) =>
       "--noEmit",
       "--strict",
       "--types",
-      "node",
+      files.includes("bun.test.mts") ? "node,bun" : "node",
+      "--allowJs",
+      "--checkJs",
       "--target",
       "esnext",
       "--module",
@@ -110,18 +114,35 @@ async function consumer(name: string) {
   return dir;
 }
 
-for (const [name, pkg, file, recipe] of [
-  ["vitest", "vitest", "vitest.test.mts", "orders.test.mjs"],
-  ["playwright", "@playwright/test", "playwright.spec.mts", "stock.spec.mjs"],
-] as const) {
+const suites = [
+  ["vitest", [peer("vitest")], "vitest.test.mts", "orders.test.mjs"],
+  [
+    "playwright",
+    [peer("@playwright/test")],
+    "playwright.spec.mts",
+    "stock.spec.mjs",
+  ],
+  [
+    "jest",
+    // Babel 7.29.20 requires an unpublished @babel/helpers. Scope the pin to this test project.
+    [peer("jest"), peer("@jest/globals"), "@babel/core@7.29.19"],
+    "jest.test.mjs",
+    "orders.test.mjs",
+  ],
+  ["bun", [bunTypes], "bun.test.mts", "orders.test.mjs"],
+] as const;
+for (const [name, packages, file, recipe] of suites) {
   if (selected && selected !== name) continue;
   const dir = await consumer(name);
-  install(dir, peer(pkg));
-  const other = name === "vitest" ? "@playwright/test" : "vitest";
-  assert(
-    !existsSync(resolve(dir, "node_modules", other)),
-    "Unexpected peer " + other,
-  );
+  install(dir, ...packages);
+  for (const other of Object.keys(sdk.peerDependencies)) {
+    if (!packages.some((pkg) => pkg.startsWith(other + "@"))) {
+      assert(
+        !existsSync(resolve(dir, "node_modules", other)),
+        "Unexpected peer " + other,
+      );
+    }
+  }
   copyFileSync("tests/integrations/" + file, resolve(dir, file));
   typecheck(dir, file);
 
@@ -133,8 +154,17 @@ for (const [name, pkg, file, recipe] of [
   await Bun.write(resolve(dir, recipe), snippet);
 
   const bin = resolve(dir, "node_modules/.bin", name);
-  run([bin, "--version"], dir);
-  if (name === "vitest") run([bin, "run"], dir);
+  if (name === "bun") {
+    // Test the actual stable runtimes outside the checkout's pinned canary.
+    const cmd =
+      channel === "pinned"
+        ? [bun]
+        : ["npx", "--yes", channel === "minimum" ? "bun@1.4.5" : "bun@1"];
+    run([...cmd, "test"], dir);
+  } else if (name === "jest") {
+    run([bin, "--version"], dir);
+    run(["node", "--experimental-vm-modules", bin, "--runInBand"], dir);
+  } else if (name === "vitest") run([bin, "run"], dir);
   else {
     run([bin, "install", "chromium", "--only-shell"], dir);
     run([bin, "test", "--fully-parallel", "--workers=2"], dir);
@@ -142,14 +172,12 @@ for (const [name, pkg, file, recipe] of [
 }
 
 if (!selected) {
-  // Check the public matcher types in a project that uses both runners.
-  const dir = resolve(root.path, "playwright");
-  install(dir, peer("vitest"));
-  copyFileSync(
-    "tests/integrations/vitest.test.mts",
-    resolve(dir, "vitest.test.mts"),
-  );
-  typecheck(dir, "vitest.test.mts", "playwright.spec.mts");
+  // Typecheck all matcher declarations together, including the Bun ambient types.
+  const dir = resolve(root.path, "jest");
+  install(dir, peer("vitest"), peer("@playwright/test"), bunTypes);
+  for (const [, , file] of suites)
+    copyFileSync("tests/integrations/" + file, resolve(dir, file));
+  typecheck(dir, ...suites.map(([, , file]) => file));
 }
 
 if (!mode) {

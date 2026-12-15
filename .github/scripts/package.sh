@@ -8,9 +8,9 @@ tar -xOf "$archive" package/package.json | jq -e --arg version "$version" --arg 
   .name == "stubd" and .version == $version and
   .gitHead == $head and
   .private != true and .publishConfig.access == "public" and
-  .type == "module" and (.exports | keys) == [".", "./effect", "./fixture", "./playwright", "./schema.json", "./vitest"] and
-  .peerDependencies == {"vitest":"^5.1.2","@playwright/test":"^1.66.0"} and
-  .peerDependenciesMeta == {"vitest":{"optional":true},"@playwright/test":{"optional":true}} and
+  .type == "module" and (.exports | keys) == [".", "./bun", "./effect", "./fixture", "./jest", "./playwright", "./schema.json", "./vitest"] and
+  .peerDependencies == {"@jest/globals":"^30.5.2","jest":"^30.5.2","vitest":"^5.1.2","@playwright/test":"^1.66.0"} and
+  .peerDependenciesMeta == {"@jest/globals":{"optional":true},"jest":{"optional":true},"vitest":{"optional":true},"@playwright/test":{"optional":true}} and
   .dependencies == {
     effect: $catalog.effect,
     "@effect/platform-bun": $catalog["@effect/platform-bun"],
@@ -25,7 +25,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C
 {
-  printf 'package/%s\n' package.json README.md LICENSE THIRD_PARTY_NOTICES.txt cli.js schema.json {node,bun}/{index,effect,fixture,playwright,vitest}.js
+  printf 'package/%s\n' package.json README.md LICENSE THIRD_PARTY_NOTICES.txt cli.js schema.json {node,bun}/{index,bun,effect,fixture,jest,playwright,vitest}.js
   bun -e 'import { publicDeclarations } from "./scripts/Build";
     for (const file of publicDeclarations("dist/decl/packages"))
       console.log("package/types/" + file)'

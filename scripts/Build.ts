@@ -66,6 +66,8 @@ export async function buildPackage(dir: string) {
       "@effect/*",
       "--external",
       "stubd",
+      "--external",
+      "bun:test",
       ...Object.keys(manifest.peerDependencies).flatMap((name) => [
         "--external",
         name,
@@ -151,6 +153,8 @@ export async function buildPackage(dir: string) {
           "./effect": entry("effect"),
           "./fixture": entry("fixture"),
           "./vitest": entry("vitest"),
+          "./bun": entry("bun"),
+          "./jest": entry("jest"),
           "./playwright": entry("playwright"),
           "./schema.json": "./schema.json",
         },

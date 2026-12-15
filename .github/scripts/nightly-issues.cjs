@@ -64,7 +64,9 @@ module.exports = async function report({
     const count =
       open && previous ? +previous[3] + Number(+previous[1] !== run) : 1;
     const step = job.steps?.find((item) => item.conclusion === "failure");
-    const runner = /^(vitest|playwright) (minimum|latest)$/.exec(job.name);
+    const runner = /^(vitest|playwright|bun|jest) (minimum|latest)$/.exec(
+      job.name,
+    );
     const body = [
       key,
       `<!-- run ${run} attempt ${attempt} failures ${count} -->`,
@@ -84,7 +86,7 @@ module.exports = async function report({
       await issues.update({ ...repo, issue_number: last.number, body });
     } else {
       const labels = ["nightly"];
-      if (/^(vitest |playwright |Test Node |Test latest Bun )/.test(job.name))
+      if (runner || /^(Test Node |Test latest Bun )/.test(job.name))
         labels.push("compatibility");
       await issues.create({
         ...repo,
