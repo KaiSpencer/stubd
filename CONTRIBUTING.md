@@ -11,7 +11,11 @@ also needs Git, Bash, jq, tar, npm and Node with TypeScript stripping and async 
   and temporary directory. It works before installation and exits nonzero
   if anything needs fixing. It does not install or update packages.
 - `bun run test` runs the source suite and release fixtures. Use `bun run test:unit` for a fast inner loop.
-- `bun run verify` checks formatting, lint, root and workspace types, runs tests,
+- `bun run test:formal` checks the [Spock models](tests/formal/README.md) and
+  replays runtime traces. The workspace pins the CLI. No global install is needed.
+  Use `bun run formal:extended` to reproduce the nightly generated schedules.
+- `bun run verify` checks formatting, lint, root and workspace types,
+  runs formal checks and tests,
   builds local artifacts and repeats process journeys against each artifact.
   It installs the tarball in a temporary consumer outside the checkout. npm
   may fetch dependencies. TypeScript checks the consumer declarations with

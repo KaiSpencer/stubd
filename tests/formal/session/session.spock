@@ -1,0 +1,101 @@
+// One port, two generations. 0 = absent, 1 = A with a TTL, 2 = B without one.
+// No action intentionally stops B. The deadline represents both cancellation
+// and the scope check protecting a reused port.
+const CHECK_TOKEN: Bool;
+const CHECK_TIMER: Bool;
+const SERIALIZE: Bool;
+const RELEASE: Bool;
+
+struct State {
+    owner: Nat, published: Bool, acquiring: Bool, bound: Bool, retiring: Bool,
+    rebound: Bool, elapsed: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State { owner: 0, published: false, acquiring: true, bound: true, retiring: false,
+                rebound: false, elapsed: false }
+    }
+
+    action cancel(self) -> State {
+        require self.acquiring;
+        Self { ..self, acquiring: false, bound: !RELEASE }
+    }
+
+    action publish(self) -> State {
+        require self.acquiring;
+        Self { ..self, acquiring: false, published: true, owner: 1 }
+    }
+
+    action retire(self) -> State {
+        require self.owner == 1 && !self.retiring;
+        Self { ..self, retiring: true }
+    }
+
+    action finalize(self) -> State {
+        require self.retiring;
+        Self { ..self, owner: 0, bound: false, retiring: false }
+    }
+
+    action stop_a(self) -> State {
+        require self.published && !self.retiring;
+        if CHECK_TOKEN && self.owner != 1 { self }
+        else { Self { ..self, owner: 0, bound: false } }
+    }
+
+    action deadline(self) -> State {
+        require self.published && !self.retiring && !self.elapsed;
+        if CHECK_TIMER && self.owner != 1 { Self { ..self, elapsed: true } }
+        else { Self { ..self, elapsed: true, owner: 0, bound: false } }
+    }
+
+    action bind_b(self) -> State {
+        require !self.acquiring && !self.rebound;
+        require !self.bound || (self.retiring && !SERIALIZE);
+        Self { ..self, owner: 2, bound: true, rebound: true }
+    }
+
+    action next(self) -> State {
+        any { self.cancel(), self.publish(), self.retire(), self.finalize(),
+              self.stop_a(), self.deadline(), self.bind_b() }
+    }
+
+    fn replacement_survives(self) -> Bool { !self.rebound || self.owner == 2 }
+    fn exclusive(self) -> Bool { !self.retiring || self.owner == 1 }
+    fn no_leak(self) -> Bool { self.acquiring || self.owner != 0 || !self.bound }
+}
+
+model session {
+    const CHECK_TOKEN = true;
+    const CHECK_TIMER = true;
+    const SERIALIZE = true;
+    const RELEASE = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::replacement_survives, State::exclusive, State::no_leak];
+    deadlock = false;
+}
+
+model stale_stop {
+    ..session;
+    const CHECK_TOKEN = false;
+    expect = invariant(State::replacement_survives);
+}
+
+model stale_timer {
+    ..session;
+    const CHECK_TIMER = false;
+    expect = invariant(State::replacement_survives);
+}
+
+model premature_publication {
+    ..session;
+    const SERIALIZE = false;
+    expect = invariant(State::exclusive);
+}
+
+model leaked_binding {
+    ..session;
+    const RELEASE = false;
+    expect = invariant(State::no_leak);
+}

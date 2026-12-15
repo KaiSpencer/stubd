@@ -41,6 +41,17 @@ jobs:
           bun: ${{ matrix.bun }}
       - run: bun run verify
 
+  formal:
+    name: Extended formal verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun run formal:extended
+
   runners:
     name: ${{ matrix.runner }} ${{ matrix.channel }}
     runs-on: ubuntu-24.04
@@ -60,7 +71,7 @@ jobs:
         run: bun scripts/TestArtifacts.ts --integrations ${{ matrix.channel }} ${{ matrix.runner }}
 
   report:
-    needs: [audit, compatibility, runners]
+    needs: [audit, compatibility, formal, runners]
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
     permissions:
       contents: read
