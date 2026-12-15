@@ -1,0 +1,73 @@
+// One upload starts before clear. Track one waiter and one overflow beyond capacity.
+const CAPACITY: Nat;
+const FENCE: Bool;
+const CLEANUP: Bool;
+const EVICT: Bool;
+struct State {
+    size: Nat, dropped: Nat, cleared: Bool, uploaded: Bool,
+    waiting: Bool, cancelled: Bool, stale: Bool,
+}
+impl State {
+    action init() -> State {
+        State { size: 0, dropped: 0, cleared: false, uploaded: false,
+                waiting: false, cancelled: false, stale: false }
+    }
+    action wait(self) -> State {
+        require !self.waiting && self.size == 0 && !self.cancelled;
+        Self { ..self, waiting: true }
+    }
+    action cancel(self) -> State {
+        require self.waiting;
+        Self { ..self, waiting: !CLEANUP, cancelled: true }
+    }
+    action clear(self) -> State {
+        require !self.cleared;
+        Self { ..self, size: 0, dropped: 0, cleared: true }
+    }
+    action upload(self) -> State {
+        require !self.uploaded && self.size < CAPACITY;
+        if self.cleared && FENCE { Self { ..self, uploaded: true } }
+        else {
+            Self { ..self, uploaded: true, size: self.size + 1,
+                   waiting: false, stale: self.cleared }
+        }
+    }
+    action record(self) -> State {
+        require self.dropped == 0;
+        if self.size == CAPACITY && EVICT {
+            Self { ..self, dropped: 1, waiting: false }
+        } else { Self { ..self, size: self.size + 1, waiting: false } }
+    }
+    action next(self) -> State {
+        any { self.wait(), self.cancel(), self.clear(), self.upload(), self.record() }
+    }
+    fn fresh(self) -> Bool { !self.stale }
+    fn released(self) -> Bool { !self.cancelled || !self.waiting }
+    fn bounded(self) -> Bool { self.size <= CAPACITY }
+}
+model history {
+    const CAPACITY = 100;
+    const FENCE = true;
+    const CLEANUP = true;
+    const EVICT = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::fresh, State::released, State::bounded];
+    deadlock = false;
+}
+model stale_upload {
+    ..history;
+    const FENCE = false;
+    expect = invariant(State::fresh);
+}
+model cancelled_waiter {
+    ..history;
+    const CLEANUP = false;
+    expect = invariant(State::released);
+}
+model missing_eviction {
+    ..history;
+    const CAPACITY = 2;
+    const EVICT = false;
+    expect = invariant(State::bounded);
+}

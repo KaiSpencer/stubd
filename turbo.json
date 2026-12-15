@@ -45,6 +45,11 @@
       "cache": false,
       "inputs": ["$TURBO_DEFAULT$", "!repos/**"]
     },
+    "//#test:formal": {
+      "cache": false,
+      "inputs": ["tests/formal/**", "packages/**"],
+      "passThroughEnv": ["STUBD_FORMAL_EXTENDED"]
+    },
     "//#test:release": {
       "cache": false,
       "inputs": [".github/scripts/*.sh", ".github/scripts/*.cjs"]

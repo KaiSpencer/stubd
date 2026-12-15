@@ -28,7 +28,7 @@ jobs:
             warm: check:types
           - name: Source tests and journeys
             cache: source
-            tasks: test:unit test:journeys test:release
+            tasks: test:unit test:journeys test:formal test:release
             warm: test:journeys
           - name: Documentation
             cache: docs

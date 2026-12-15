@@ -1,0 +1,75 @@
+// One logical command. Discovery probes are not dispatches. A missing reply
+// is compatible with both a committed mutation and an unapplied request.
+const RETRY: Bool;
+const CHECK_PROTOCOL: Bool;
+const CLEANUP: Bool;
+struct State { listening: Bool, closed: Bool, calls: Nat, compatible: Bool, committed: Bool, terminal: Bool, code: Nat }
+impl State {
+    action init() -> State {
+        State { listening: false, closed: false, calls: 0, compatible: true, committed: false, terminal: false, code: 0 }
+    }
+    action incompatible(self) -> State {
+        require self.calls == 0 && !self.terminal;
+        Self { ..self, compatible: false, terminal: true, code: 3,
+               calls: if CHECK_PROTOCOL { 0 } else { 1 } }
+    }
+    action dispatch(self) -> State {
+        require !self.terminal && self.calls == 0;
+        Self { ..self, calls: 1 }
+    }
+    action commit(self) -> State {
+        require self.calls == 1 && !self.terminal && !self.committed;
+        Self { ..self, committed: true, listening: true }
+    }
+    action timeout(self) -> State {
+        require self.calls == 1 && !self.terminal;
+        Self { ..self, terminal: true, code: 1 }
+    }
+    action dropped(self) -> State {
+        require self.calls == 1 && !self.terminal;
+        Self { ..self, terminal: true, code: 2 }
+    }
+    action acknowledged(self) -> State {
+        require self.committed && !self.terminal;
+        Self { ..self, terminal: true }
+    }
+    action retry(self) -> State {
+        require RETRY && self.code != 0 && self.terminal && self.calls == 1;
+        Self { ..self, calls: 2 }
+    }
+    action shutdown(self) -> State {
+        require self.terminal && self.committed && !self.closed;
+        Self { ..self, closed: true, listening: !CLEANUP }
+    }
+    fn no_orphan(self) -> Bool { !self.closed || !self.listening }
+    action next(self) -> State {
+        any { self.incompatible(), self.dispatch(), self.commit(),
+              self.timeout(), self.dropped(), self.acknowledged(), self.retry(), self.shutdown() }
+    }
+    fn once(self) -> Bool { self.calls <= 1 }
+    fn compatible_only(self) -> Bool { self.compatible || self.calls == 0 }
+}
+model rpc {
+    const CLEANUP = true;
+    const RETRY = false;
+    const CHECK_PROTOCOL = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::no_orphan, State::once, State::compatible_only];
+    deadlock = false;
+}
+model replay {
+    ..rpc;
+    const RETRY = true;
+    expect = invariant(State::once);
+}
+model blind_dispatch {
+    ..rpc;
+    const CHECK_PROTOCOL = false;
+    expect = invariant(State::compatible_only);
+}
+model orphan {
+    ..rpc;
+    const CLEANUP = false;
+    expect = invariant(State::no_orphan);
+}

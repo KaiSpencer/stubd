@@ -1,4 +1,4 @@
-import { createServer as createHttpServer } from "node:http";
+import { failedCommand } from "./failedCommand";
 import { Schema } from "effect";
 import { registration } from "../e2e/Protocol";
 import { test, expect } from "bun:test";
@@ -36,50 +36,28 @@ for (const outcome of ["timeout", "dropped"] as const)
     test(
       tag + " is sent once (" + outcome + " reply)",
       async () => {
-        const cli = shell({
-          STUBD_REQUEST_MS: outcome === "timeout" ? "500" : "5000",
+        const { calls, error } = await failedCommand(outcome, args);
+        expect(calls).toHaveLength(1);
+        expect(error).toMatchObject({
+          code: outcome === "timeout" ? "REQUEST_TIMEOUT" : "OUTCOME_UNKNOWN",
         });
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
-        const calls: string[] = [];
-        const server = createHttpServer((request) => {
-          const index = calls.push("") - 1;
-          request.setEncoding("utf8");
-          request.on("data", (chunk: string) => {
-            calls[index] += chunk;
-          });
-          request.on("end", () => {
-            if (outcome === "dropped") request.socket.destroy();
-          });
-        });
-        server.listen(pathFor(cli.session));
-        await once(server, "listening");
-        try {
-          const error = await cli.invoke(2, ...args, "--format=json");
-          expect(calls).toHaveLength(1);
-          expect(error).toMatchObject({
-            code: outcome === "timeout" ? "REQUEST_TIMEOUT" : "OUTCOME_UNKNOWN",
-          });
-          const raw = Schema.decodeUnknownSync(
-            Schema.Record(Schema.String, Schema.Unknown),
-          )(JSON.parse(calls[0] ?? ""));
-          expect(raw).toMatchObject({
-            _tag: "Request",
-            tag,
-            payload:
-              tag === "stop"
-                ? { port: 2222 }
-                : {
-                    port: 0,
-                    rule: {
-                      match: { method: "GET", path: "/x" },
-                      behavior: { response: { body: { text: "ok" } } },
-                    },
+        const raw = Schema.decodeUnknownSync(
+          Schema.Record(Schema.String, Schema.Unknown),
+        )(JSON.parse(calls[0] ?? ""));
+        expect(raw).toMatchObject({
+          _tag: "Request",
+          tag,
+          payload:
+            tag === "stop"
+              ? { port: 2222 }
+              : {
+                  port: 0,
+                  rule: {
+                    match: { method: "GET", path: "/x" },
+                    behavior: { response: { body: { text: "ok" } } },
                   },
-          });
-        } finally {
-          server.close();
-          server.closeAllConnections();
-        }
+                },
+        });
       },
       18000,
     );

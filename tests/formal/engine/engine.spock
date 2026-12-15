@@ -1,0 +1,73 @@
+// One delayed 503 followed by a sticky 204. An edit replaces both with 201.
+const RESERVE: Bool;
+const KEEP_PROGRESS: Bool;
+const KEEP_REVISION: Bool;
+struct State {
+    status: Nat, revision: Nat, pending: Bool, started: Bool,
+    edited: Bool, reply: Nat,
+}
+impl State {
+    action init() -> State {
+        State { status: 503, revision: 1, pending: false, started: false,
+                edited: false, reply: 0 }
+    }
+    action begin(self) -> State {
+        require !self.started && !self.edited;
+        Self { ..self, started: true, pending: true, status: if RESERVE { 204 } else { 503 } }
+    }
+    action repeat_save(self) -> State {
+        require !self.edited;
+        Self { ..self, status: if KEEP_PROGRESS { self.status } else { 503 },
+               revision: if KEEP_REVISION { self.revision } else { 2 } }
+    }
+    action replace(self) -> State {
+        require !self.edited;
+        Self { ..self, edited: true, revision: self.revision + 1, status: 201 }
+    }
+    action request(self) -> State {
+        require self.started || self.edited;
+        Self { ..self, reply: self.status }
+    }
+    action finish(self) -> State {
+        require self.pending;
+        Self { ..self, pending: false, reply: 503 }
+    }
+    action cancel(self) -> State {
+        require self.pending;
+        Self { ..self, pending: false }
+    }
+    action next(self) -> State {
+        any { self.begin(), self.repeat_save(), self.replace(),
+              self.request(), self.finish(), self.cancel() }
+    }
+    fn progress(self) -> Bool {
+        if self.edited { self.status == 201 } else { !self.started || self.status == 204 }
+    }
+    fn revision_matches(self) -> Bool {
+        self.revision == (if self.edited { 2 } else { 1 })
+    }
+}
+model engine {
+    const RESERVE = true;
+    const KEEP_PROGRESS = true;
+    const KEEP_REVISION = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::progress, State::revision_matches];
+    deadlock = false;
+}
+model late_reservation {
+    ..engine;
+    const RESERVE = false;
+    expect = invariant(State::progress);
+}
+model rewind {
+    ..engine;
+    const KEEP_PROGRESS = false;
+    expect = invariant(State::progress);
+}
+model spurious_revision {
+    ..engine;
+    const KEEP_REVISION = false;
+    expect = invariant(State::revision_matches);
+}
