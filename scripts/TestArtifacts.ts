@@ -6,7 +6,7 @@ import workspace from "../package.json";
 import assert from "node:assert/strict";
 
 const bun = process.execPath;
-const run = (
+const run = async (
   cmd: string[],
   cwd = process.cwd(),
   env: Record<string, string> = {},
@@ -16,13 +16,13 @@ const run = (
     cmd.map((s) => (s === bun ? "bun" : s)).join(" "),
     env["STUBD_BIN"] ?? "",
   );
-  const p = Bun.spawnSync(cmd, {
+  const p = Bun.spawn(cmd, {
     cwd,
     env: { ...process.env, ...env },
     stdout: "inherit",
     stderr: "inherit",
   });
-  assert.equal(p.exitCode, 0, cmd.join(" "));
+  assert.equal(await p.exited, 0, cmd.join(" "));
 };
 
 const journeys = (bin: string, extra: Record<string, string> = {}) =>
@@ -115,7 +115,6 @@ async function consumer(name: string) {
 }
 
 const suites = [
-  ["vitest", [peer("vitest")], "vitest.test.mts", "orders.test.mjs"],
   [
     "playwright",
     [peer("@playwright/test")],
@@ -128,12 +127,17 @@ const suites = [
     "jest.test.mjs",
     "orders.test.mjs",
   ],
+  ["vitest", [peer("vitest")], "vitest.test.mts", "orders.test.mjs"],
   ["bun", [bunTypes], "bun.test.mts", "orders.test.mjs"],
 ] as const;
-for (const [name, packages, file, recipe] of suites) {
-  if (selected && selected !== name) continue;
+async function runSuite([
+  name,
+  packages,
+  file,
+  recipe,
+]: (typeof suites)[number]) {
   const dir = await consumer(name);
-  install(dir, ...packages);
+  await install(dir, ...packages);
   for (const other of Object.keys(sdk.peerDependencies)) {
     if (!packages.some((pkg) => pkg.startsWith(other + "@"))) {
       assert(
@@ -143,7 +147,7 @@ for (const [name, packages, file, recipe] of suites) {
     }
   }
   copyFileSync("tests/integrations/" + file, resolve(dir, file));
-  typecheck(dir, file);
+  await typecheck(dir, file);
 
   const page = await Bun.file(
     "apps/docs/src/pages/recipes/" + name + ".mdx",
@@ -159,31 +163,29 @@ for (const [name, packages, file, recipe] of suites) {
       channel === "pinned"
         ? [bun]
         : ["npx", "--yes", channel === "minimum" ? "bun@1.4.5" : "bun@1"];
-    run([...cmd, "test"], dir);
+    await run([...cmd, "test"], dir);
   } else if (name === "jest") {
-    run([bin, "--version"], dir);
-    run(["node", "--experimental-vm-modules", bin, "--runInBand"], dir);
-  } else if (name === "vitest") run([bin, "run"], dir);
+    await run([bin, "--version"], dir);
+    await run(["node", "--experimental-vm-modules", bin, "--runInBand"], dir);
+  } else if (name === "vitest") await run([bin, "run"], dir);
   else {
-    run([bin, "install", "chromium", "--only-shell"], dir);
-    run([bin, "test", "--fully-parallel", "--workers=2"], dir);
+    await run([bin, "install", "chromium", "--only-shell"], dir);
+    await run([bin, "test", "--fully-parallel", "--workers=2"], dir);
   }
-}
 
-if (!selected) {
-  // Typecheck all matcher declarations together, including the Bun ambient types.
-  const dir = resolve(root.path, "jest");
-  install(dir, peer("vitest"), peer("@playwright/test"), bunTypes);
+  // Only extend the Jest install once its isolated peer checks and tests pass.
+  if (selected || name !== "jest") return;
+  await install(dir, peer("vitest"), peer("@playwright/test"), bunTypes);
   for (const [, , file] of suites)
     copyFileSync("tests/integrations/" + file, resolve(dir, file));
-  typecheck(dir, ...suites.map(([, , file]) => file));
+  await typecheck(dir, ...suites.map(([, , file]) => file));
 }
 
-if (!mode) {
+async function runSdk() {
   const cwd = await consumer("sdk");
   // Catch accidental external imports before installing the SDK dependencies.
   copyFileSync("dist/package/cli.js", resolve(cwd, "cli.mjs"));
-  run(["node", "cli.mjs", "--version"], cwd);
+  await run(["node", "cli.mjs", "--version"], cwd);
   // Exercise the exact snippets readers copy against the installed tarball.
   const examples = ["consumer.mts"];
   const shellExamples = [
@@ -204,15 +206,15 @@ if (!mode) {
     }
   }
   copyFileSync("examples/consumer.mts", resolve(cwd, "consumer.mts"));
-  install(cwd, "effect@" + workspace.workspaces.catalog.effect);
-  typecheck(cwd, ...examples);
-  journeys("dist/stubd", { STUBD_CONSUMER: cwd, STUBD_VIA: "all" });
-  run([bun, "consumer.mts"], cwd);
+  await install(cwd, "effect@" + workspace.workspaces.catalog.effect);
+  await typecheck(cwd, ...examples);
+  await journeys("dist/stubd", { STUBD_CONSUMER: cwd, STUBD_VIA: "all" });
+  await run([bun, "consumer.mts"], cwd);
   const node = Bun.spawnSync(["node", "-p", "process.execPath"])
     .stdout.toString()
     .trim();
   const nodeEnv = { PATH: dirname(node) + ":/usr/bin:/bin" };
-  for (const example of examples) run([node, example], cwd, nodeEnv);
+  for (const example of examples) await run([node, example], cwd, nodeEnv);
   const binDir = resolve(cwd, "node_modules/.bin");
   for (const page of shellExamples) {
     const source = await Bun.file(page).text();
@@ -220,7 +222,7 @@ if (!mode) {
     assert(snippet, "Missing shell example in " + page);
     const file = resolve(cwd, "recipe.sh");
     await Bun.write(file, snippet);
-    run(["sh", file], cwd, { PATH: binDir + ":" + nodeEnv.PATH });
+    await run(["sh", file], cwd, { PATH: binDir + ":" + nodeEnv.PATH });
   }
   for (const name of Object.keys(sdk.peerDependencies)) {
     assert(
@@ -228,8 +230,24 @@ if (!mode) {
       name + " installed without opting in",
     );
   }
-  journeys(resolve(cwd, "node_modules/.bin/stubd"), {
+  await journeys(resolve(cwd, "node_modules/.bin/stubd"), {
     STUBD_TEST_PATH: nodeEnv.PATH,
     STUBD_VIA: "process",
   });
 }
+
+// Start longer consumers first. Each worker takes the next isolated project
+// only after its current subprocesses exit.
+const jobs = suites
+  .filter(([name]) => !selected || name === selected)
+  .map((suite) => () => runSuite(suite));
+if (!mode) jobs.unshift(runSdk);
+const pending = jobs.values();
+async function worker() {
+  for (const job of pending) await job();
+}
+
+// Keep the shared temporary root alive until all active workers have finished.
+const results = await Promise.allSettled(Array.from({ length: 3 }, worker));
+for (const result of results)
+  if (result.status === "rejected") throw result.reason;

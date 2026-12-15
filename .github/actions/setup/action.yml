@@ -1,6 +1,9 @@
 name: Install stubd toolchain
 description: Install Node, verify the dated Bun binary and restore download caches
 inputs:
+  cache-scope:
+    description: Separate full consumer downloads from workspace-only installs
+    default: workspace-downloads
   install:
     description: Install workspace dependencies after configuring Bun
     default: 'true'
@@ -22,8 +25,9 @@ runs:
         path: |
           ~/.npm/_cacache
           ~/.bun/install/cache
-        key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-${{ hashFiles('.bun-version', '.bun-revision', 'bun.lock') }}
+        key: ${{ inputs.cache-scope }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-${{ hashFiles('.bun-version', '.bun-revision', 'bun.lock') }}
         restore-keys: |
+          ${{ inputs.cache-scope }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-
           downloads-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-
     - shell: bash
       env:

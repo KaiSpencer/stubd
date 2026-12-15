@@ -93,9 +93,14 @@ if any job fails, is cancelled or is skipped. Reproduce the full suite with
 | Documentation | `bun run docs:build` |
 
 Keep the tasks in the Verify workflow aligned with the root `verify` script.
-The package job builds and tests the same files on one runner. The other
-three jobs use separate Turbo caches keyed by job, runner platform, Bun
-revision and lockfile. Main pushes warm the cache for future PRs by running workspace
+The package job runs up to three isolated consumer projects concurrently on
+one runner. Jest finishes its standalone tests before the combined type check
+adds the other runners to its install. Jobs that exercise all consumers share
+a separate download cache so a workspace-only install cannot save an incomplete
+entry first. Every run still installs the current tarball into fresh directories.
+
+The other three jobs use separate Turbo caches keyed by job, runner platform,
+Bun revision and lockfile. Main pushes warm the cache by running workspace
 type checks, source journeys and the checked docs build. Compatibility jobs
 use fresh runners without this task cache.
 

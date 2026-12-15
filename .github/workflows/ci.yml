@@ -58,6 +58,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cache-scope: consumer-downloads
       # Turbo builds the current commit's tarball and binary on this runner.
       - run: bun run turbo run test:artifacts
 
