@@ -32,9 +32,10 @@ const relevant = (filter: typeof Filter.Type, r: Row) =>
   (filter.path === undefined || pathMatches(filter.path, r.path)) &&
   (filter.ruleId === undefined || filter.ruleId === r.ruleId) &&
   (filter.matched === undefined || filter.matched === r.matched);
-const matches = (filter: typeof Filter.Type) => {
+const compileFilter = (filter: typeof Filter.Type) => {
   const conditions = normalize(filter);
-  return (r: Row, live?: Evidence) => {
+  const bodyRequired = needsJson(conditions);
+  const accept = (r: Row, live?: Evidence) => {
     if (!relevant(filter, r)) return false;
     const data = live ?? {
       ...r,
@@ -44,6 +45,9 @@ const matches = (filter: typeof Filter.Type) => {
     const issue = checkFields(conditions, data) ?? checkBody(conditions, data);
     return issue === "unknown" ? undefined : !issue;
   };
+  const requiresBody = (row: Row, live: Evidence) =>
+    bodyRequired && relevant(filter, row) && !checkFields(conditions, live);
+  return { accept, requiresBody, explain: filter.explain };
 };
 const present = (r: RecordedRequest, explain?: boolean) => {
   if (explain) return r;
@@ -60,7 +64,7 @@ export const makeHistory = Effect.gen(function* () {
   const entries: RecordedRequest[] = [];
   const waiters = new Map<
     Deferred.Deferred<RecordedRequest, ServerClosed>,
-    { accept: ReturnType<typeof matches>; filter: typeof Filter.Type }
+    ReturnType<typeof compileFilter>
   >();
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
@@ -84,18 +88,13 @@ export const makeHistory = Effect.gen(function* () {
         dropped++;
       }
       entries.push(request);
-      for (const [waiter, { accept, filter }] of waiters)
+      for (const [waiter, { accept, explain }] of waiters)
         if (accept(request, live))
-          yield* Deferred.succeed(waiter, present(request, filter.explain));
+          yield* Deferred.succeed(waiter, present(request, explain));
     }, Effect.uninterruptible);
     const requiresBody = (row: Row, live: Evidence) => {
-      for (const { filter } of waiters.values())
-        if (
-          needsJson(filter) &&
-          relevant(filter, row) &&
-          !checkFields(normalize(filter), live)
-        )
-          return true;
+      for (const waiter of waiters.values())
+        if (waiter.requiresBody(row, live)) return true;
       return false;
     };
     return { ...capture, append, requiresBody };
@@ -108,13 +107,13 @@ export const makeHistory = Effect.gen(function* () {
       strict,
     ).pipe(Effect.mapError(invalid));
     if (closed) return yield* new ServerClosed();
-    const accept = matches(filter);
+    const compiled = compileFilter(filter);
     const rows: RecordedRequest[] = [];
     for (const row of entries) {
-      const result = accept(row);
+      const result = compiled.accept(row);
       if (result === undefined)
         return yield* new HistoryIncomplete({ dropped });
-      if (result) rows.push(present(row, filter.explain));
+      if (result) rows.push(present(row, compiled.explain));
     }
     return History.make({
       requests: rows,
@@ -143,16 +142,16 @@ export const makeHistory = Effect.gen(function* () {
       Effect.mapError(invalid),
     );
     const timeoutMs = filter.timeoutMs ?? 5000;
-    const accept = matches(filter);
+    const compiled = compileFilter(filter);
     const waiter = yield* Deferred.make<RecordedRequest, ServerClosed>();
     const request = yield* Effect.acquireUseRelease(
-      Effect.sync(() => waiters.set(waiter, { accept, filter })),
+      Effect.sync(() => waiters.set(waiter, compiled)),
       () =>
         Effect.suspend(() => {
           if (closed) return Effect.fail(new ServerClosed());
-          const existing = entries.find((r) => accept(r));
+          const existing = entries.find((r) => compiled.accept(r));
           return existing
-            ? Effect.succeed(present(existing, filter.explain))
+            ? Effect.succeed(present(existing, compiled.explain))
             : Deferred.await(waiter);
         }),
       () => Effect.sync(() => waiters.delete(waiter)),
