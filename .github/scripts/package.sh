@@ -37,3 +37,4 @@ printf 'stubd.tgz contains %d files, %d bytes packed, %d bytes unpacked\n' \
   "$(wc -l < "$tmp/actual")" "$packed" "$unpacked" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 node_modules/.bin/publint run "$archive" --strict
 node_modules/.bin/attw --profile esm-only --no-definitely-typed "$archive"
+bun run api:check

@@ -35,6 +35,8 @@
     "version:release": "changeset version && bun install --lockfile-only",
     "verify": "bun scripts/Verify.ts",
     "verify:changed": "bun scripts/Verify.ts --changed",
+    "api:check": "bash .github/scripts/api.sh",
+    "api:update": "bash .github/scripts/api.sh --update",
     "build:local": "bun scripts/Build.ts",
     "test:e2e": "bun scripts/E2E.ts",
     "bench": "bun benchmarks/Smoke.ts",
