@@ -1,5 +1,14 @@
 # stubd
 
+## 0.3.0
+
+### Minor Changes
+
+- 12d670b: Add per-test mock servers, reusable scenarios, request matchers, strict unmatched request checks and failure diagnostics. Import `test` and `expect` from `stubd/vitest`, `stubd/playwright`, `stubd/bun` or `stubd/jest` and use the same `async ({ api })` callback in each.
+- 440b55d: Check exact request counts with `expect.times` on fixture routes. Use `stubd run --strict` to fail on unmatched traffic. Failed checks turn a successful command into exit 2 and preserve an existing command failure.
+  
+  Use `--format json` to collect a verification report on stdout with child logs on stderr. Inspect field-level mismatch reasons and discover the report schema with `stubd describe run`. The fixture schema now includes field descriptions and examples for editors.
+
 ## 0.2.0
 
 ### Minor Changes
