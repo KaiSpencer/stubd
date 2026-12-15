@@ -1,11 +1,15 @@
 # Developing stubd
 
-Use the exact Bun canary in .bun-version for the native checker, formatter,
+Use the exact Bun canary in [`.bun-version`](.bun-version) for the native checker, formatter,
 linter and experimental AOT build. The dated npm package version can differ
-from the runtime banner. The tested revision is 174554cc2. Full verification
+from the runtime banner. Check the suffix of `bun --revision` against
+[`.bun-revision`](.bun-revision). Full verification
 also needs npm and Node with TypeScript stripping and async disposal (tested on Node 26).
 
 - `bun install --frozen-lockfile` installs the workspace.
+- `bun run doctor` checks the pins, Node features, npm, installed dependencies
+  and temporary directory. It works before installation and exits nonzero
+  if anything needs fixing. It does not install or update packages.
 - `bun test` exercises the source. Use `bun test ./tests/contracts` for a fast inner loop.
 - `bun run verify` checks formatting, lint, root and workspace types, runs tests,
   builds local artifacts and repeats process journeys against each artifact.
@@ -72,7 +76,8 @@ for the queue. Add `--skip-docs` when the site is unaffected. Use
 `--stage=docs`, `--stage=tests` or `--stage=artifacts` for individual jobs.
 The artifact job builds a fresh executable and npm tarball. Run
 `bun audit --audit-level=high` for the audit. When changing `.bun-version`,
-update the expected revision in `.github/actions/setup/action.yml` too.
+update `packageManager` in `package.json` to match and record the new binary’s
+revision suffix in `.bun-revision`. Run `bun run doctor` to check both pins.
 
 CodeQL runs weekly and on PRs except prose, MDX, license, lockfile and
 vendored-only edits. CodeQL and Maintenance are outside the required gate.

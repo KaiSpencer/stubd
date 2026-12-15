@@ -22,7 +22,7 @@ runs:
         path: |
           ~/.npm/_cacache
           ~/.bun/install/cache
-        key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-${{ hashFiles('.bun-version', 'bun.lock') }}
+        key: downloads-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-${{ hashFiles('.bun-version', '.bun-revision', 'bun.lock') }}
         restore-keys: |
           downloads-${{ runner.os }}-${{ runner.arch }}-${{ inputs.bun }}-
     - shell: bash
@@ -36,7 +36,11 @@ runs:
         revision=$("$bin/bun" --revision)
         echo "$revision"
         if [[ "$CHANNEL" == pinned ]]; then
-          [[ "$revision" == *+174554cc2 ]]
+          expected=$(cat .bun-revision)
+          if [[ "$revision" != *+"$expected" ]]; then
+            echo "::error::Expected bun@$version revision +$expected, got $revision"
+            exit 1
+          fi
         fi
         echo "$bin" >> "$GITHUB_PATH"
     - shell: bash
