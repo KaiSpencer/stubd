@@ -1,5 +1,14 @@
 # stubd
 
+## 0.4.0
+
+### Minor Changes
+
+- 8b0277c: Check the minimum time between consecutive matches of a fixture route with `expect.minIntervalMs` in `stubd run`. Text and JSON reports show the shortest observed interval.
+- 3c9b344: Simulate dropped connections, resets, chunked responses and SSE. Use scenario states, ordered fixture checks, retry limits and response-relative backoff. Import OpenAPI 3 JSON examples, lint fixtures and explain mismatches through the CLI and MCP. History filters can now rule out known mismatches even with incomplete capture.
+  
+  This release uses daemon protocol v7. Stop existing listeners with the previous CLI or use a new session.
+
 ## 0.3.0
 
 ### Minor Changes
