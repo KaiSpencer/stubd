@@ -99,19 +99,22 @@ test("agent discovery lists the supported tools", async () => {
   ]);
 });
 
-test("CLI returns machine-readable invocation errors", async () => {
-  const { invoke } = shell();
-  const missing = failure(await invoke(2, "get", ":0", "--format", "json"));
+test("CLI returns a machine-readable invocation error for a missing response", async () => {
+  const missing = failure(
+    await shell().invoke(2, "get", ":0", "--format", "json"),
+  );
   expect(missing.code).toBe("INVALID_COMMAND");
   expect(missing.message).toContain("--text");
-  expect(
-    failure(await invoke(2, "get", ":70000", "--text", "x", "--format=json"))
-      .code,
-  ).toBe("INVALID_TARGET");
-  expect(failure(await invoke(2, "stop", ":0", "--format=json")).code).toBe(
-    "INVALID_TARGET",
-  );
 });
+
+for (const args of [
+  ["get", ":70000", "--text", "x"],
+  ["stop", ":0"],
+])
+  test(`CLI returns a machine-readable invocation error for ${args.join(" ")}`, async () => {
+    const error = failure(await shell().invoke(2, ...args, "--format=json"));
+    expect(error.code).toBe("INVALID_TARGET");
+  });
 
 test("a stale socket from a killed daemon is recoverable", async () => {
   const cli = shell();
