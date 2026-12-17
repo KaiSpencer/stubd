@@ -1,7 +1,7 @@
 import { Schema as S } from "effect";
 import { compileTemplate } from "./Template.js";
 import { Matcher } from "./Matcher.js";
-import { Behavior, bodyIssue } from "./Behavior.js";
+import { Behavior, bodyIssue, HeaderName } from "./Behavior.js";
 export * from "./Matcher.js";
 export * from "./Behavior.js";
 export * from "./Decision.js";
@@ -53,6 +53,18 @@ export const Expectation = S.Struct({
       description: "A named route must have matched before this route.",
     }),
   ),
+  sameHeaders: S.optionalKey(
+    S.NonEmptyArray(HeaderName).annotate({
+      description:
+        "Require these headers on every match with the same values as the first match.",
+    }),
+  ),
+  sameJson: S.optionalKey(
+    S.Boolean.annotate({
+      description:
+        "Require the same valid JSON body on every match, ignoring object key order.",
+    }),
+  ),
   backoffMs: S.optionalKey(
     S.NonEmptyArray(Positive).annotate({
       description:
@@ -68,14 +80,21 @@ export const Expectation = S.Struct({
   ),
 }).check(
   S.makeFilter(
-    ({ times, maxRetries, minIntervalMs, backoffMs }) => {
+    ({
+      times,
+      maxRetries,
+      minIntervalMs,
+      backoffMs,
+      sameHeaders,
+      sameJson,
+    }) => {
       if ((times === undefined) === (maxRetries === undefined))
         return { path: ["times"], issue: "Choose times or maxRetries" };
       return (
-        (!minIntervalMs && !backoffMs) ||
+        (!minIntervalMs && !backoffMs && !sameHeaders && !sameJson) ||
         (times ?? (maxRetries ?? 0) + 1) >= 2 || {
           path: ["times"],
-          issue: "Timing requires at least two possible calls",
+          issue: "Retry checks require at least two possible calls",
         }
       );
     },
@@ -83,7 +102,15 @@ export const Expectation = S.Struct({
       toJsonSchema: () => ({
         oneOf: [{ required: ["times"] }, { required: ["maxRetries"] }],
         if: {
-          anyOf: [{ required: ["minIntervalMs"] }, { required: ["backoffMs"] }],
+          anyOf: [
+            { required: ["minIntervalMs"] },
+            { required: ["backoffMs"] },
+            { required: ["sameHeaders"] },
+            {
+              required: ["sameJson"],
+              properties: { sameJson: { const: true } },
+            },
+          ],
         },
         then: {
           properties: { times: { minimum: 2 }, maxRetries: { minimum: 1 } },

@@ -639,3 +639,58 @@ test("a slow mock cannot satisfy response-relative retry backoff", async () => {
     ],
   });
 }, 10000);
+
+test("run reports a changed retry header without disclosing either value", async () => {
+  using dir = workspace();
+  const cli = shell();
+  await Bun.write(
+    dir.file,
+    JSON.stringify({
+      version: 1,
+      routes: [
+        {
+          method: "POST",
+          path: "/",
+          response: { status: 503, next: [{ status: 201 }] },
+          expect: { times: 2, sameHeaders: ["Idempotency-Key"] },
+        },
+      ],
+    }),
+  );
+  const child = [
+    "--",
+    process.execPath,
+    "-e",
+    `
+    for (const key of ["private-first","private-second"]) {
+      await fetch(process.env.STUBD_URL,{method:"POST",headers:{"idempotency-key":key}})
+    }`,
+  ];
+  const report = await cli.invoke(
+    2,
+    "run",
+    dir.file,
+    "--format=json",
+    ...child,
+  );
+  expect(report).toMatchObject({
+    childExitCode: 0,
+    checks: [
+      {
+        actual: 2,
+        lastStatus: 201,
+        passed: false,
+        consistencyFailure: {
+          attempt: 2,
+          reason: "Changed header",
+          header: "Idempotency-Key",
+        },
+      },
+    ],
+  });
+  expect(JSON.stringify(report)).not.toContain("private-");
+  const result = await cli.run("run", dir.file, ...child);
+  expect(result.status).toBe(2);
+  expect(result.err).toContain("Attempt 2: Changed header Idempotency-Key");
+  expect(result.err + result.out).not.toContain("private-");
+}, 10000);

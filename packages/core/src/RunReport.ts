@@ -1,6 +1,6 @@
 import type { Trace } from "./Engine.js";
 import { type Clock, Schema } from "effect";
-import { Method } from "./Matcher.js";
+import { Method, checkBody, type Evidence } from "./Matcher.js";
 import type { FixtureData } from "./Fixture.js";
 
 const count = {
@@ -10,6 +10,16 @@ const count = {
   lastStatus: Schema.optionalKey(Schema.Int),
   mismatch: Schema.optionalKey(Schema.String),
 };
+const ConsistencyFailure = Schema.Struct({
+  attempt: Schema.Int,
+  reason: Schema.Literals([
+    "Missing header",
+    "Changed header",
+    "Invalid or unavailable JSON",
+    "Changed JSON",
+  ]),
+  header: Schema.optionalKey(Schema.String),
+});
 const Route = Schema.TaggedStruct("Route", {
   index: Schema.Int,
   name: Schema.optionalKey(Schema.String),
@@ -19,6 +29,8 @@ const Route = Schema.TaggedStruct("Route", {
   after: Schema.optionalKey(Schema.String),
   outOfOrder: Schema.optionalKey(Schema.Boolean),
   maxRetries: Schema.optionalKey(Schema.Int),
+  pendingJson: Schema.optionalKey(Schema.Int),
+  consistencyFailure: Schema.optionalKey(ConsistencyFailure),
   failedRetry: Schema.optionalKey(Schema.Int),
   requiredWaitMs: Schema.optionalKey(Schema.Int),
   observedWaitMs: Schema.optionalKey(Schema.Int),
@@ -33,6 +45,46 @@ export const RunReport = Schema.TaggedStruct("RunReport", {
 export type RunReport = typeof RunReport.Type;
 
 type Counter = { actual: number; lastStatus?: number; mismatch?: string };
+
+function comparisons(names: readonly string[], sameJson: boolean) {
+  const headers = new Map<string, string>();
+  let baseline: { attempt: number; json: Schema.Json } | undefined;
+  let pending = 0;
+  let failure: typeof ConsistencyFailure.Type | undefined;
+  function fail(issue: typeof ConsistencyFailure.Type) {
+    if (!failure || issue.attempt < failure.attempt) failure = issue;
+  }
+  function begin(attempt: number, fields: Evidence["headers"]) {
+    for (const header of names) {
+      const key = header.toLowerCase();
+      const value = fields[key];
+      if (!Object.hasOwn(fields, key) || value === undefined)
+        fail({ attempt, reason: "Missing header", header });
+      else if (attempt === 1) headers.set(key, value);
+      else if (headers.get(key) !== value)
+        fail({ attempt, reason: "Changed header", header });
+    }
+    if (!sameJson || failure) return;
+    pending++;
+    return (body: Evidence) => {
+      pending--;
+      if (body.json === undefined) {
+        fail({ attempt, reason: "Invalid or unavailable JSON" });
+        return;
+      }
+      // Uploads can finish out of order. Keep the earliest completed match
+      // as reference and attribute a difference to the later decision.
+      if (baseline && checkBody({ jsonExact: baseline.json }, body))
+        fail({
+          attempt: Math.max(attempt, baseline.attempt),
+          reason: "Changed JSON",
+        });
+      if (!baseline || attempt < baseline.attempt)
+        baseline = { attempt, json: body.json };
+    };
+  }
+  return { begin, result: () => ({ failure, pending }) };
+}
 
 // Keep evidence per checked rule, independent of request history eviction.
 export function counters(
@@ -54,6 +106,7 @@ export function counters(
       outOfOrder?: boolean;
       maxRetries?: number;
       backoffMs?: readonly number[];
+      compare?: ReturnType<typeof comparisons>;
       ready?: bigint;
       failedRetry?: number;
       requiredWaitMs?: number;
@@ -67,12 +120,14 @@ export function counters(
     trace: Trace,
     status: number,
     arrival = clock.currentTimeNanosUnsafe(),
+    headers: Evidence["headers"] = {},
   ) {
     const winner =
       trace.ruleId === undefined ? undefined : routes.get(trace.ruleId);
     const name = trace.ruleId && names.get(trace.ruleId);
     if (winner?.after && !seen.has(winner.after)) winner.outOfOrder = true;
     if (name) seen.add(name);
+    let inspect: ((body: Evidence) => void) | undefined;
     let ready: (() => void) | undefined;
     if (winner) {
       if (winner.backoffMs) {
@@ -108,9 +163,10 @@ export function counters(
         winner.previousNanos = now;
       }
       winner.actual++;
+      inspect = winner.compare?.begin(winner.actual, headers);
       winner.lastStatus = status;
       // An expected first attempt is not evidence of a malformed retry.
-      if (winner.actual <= winner.expected) return ready;
+      if (winner.actual <= winner.expected) return { ready, inspect };
     } else if (strict && trace.ruleId === undefined) {
       misses.actual++;
       misses.lastStatus = status;
@@ -120,7 +176,7 @@ export function counters(
       const counter = routes.get(ruleId);
       if (counter) counter.mismatch = reason;
     }
-    return ready;
+    return { ready, inspect };
   }
   function register(index: number, id: string) {
     const route = fixture.routes[index];
@@ -139,6 +195,14 @@ export function counters(
       ...(route.expect.minIntervalMs !== undefined
         ? { minIntervalMs: route.expect.minIntervalMs }
         : {}),
+      ...(route.expect.sameHeaders || route.expect.sameJson
+        ? {
+            compare: comparisons(
+              route.expect.sameHeaders ?? [],
+              !!route.expect.sameJson,
+            ),
+          }
+        : {}),
       actual: 0,
     });
   }
@@ -148,11 +212,15 @@ export function counters(
       mismatch,
       previousNanos: _previous,
       ready: _ready,
+      compare,
       backoffMs: _backoff,
       ...check
     } of routes.values()) {
+      const result = compare?.result();
       checks.push(
         Route.make({
+          ...(result?.failure ? { consistencyFailure: result.failure } : {}),
+          ...(result?.pending ? { pendingJson: result.pending } : {}),
           ...check,
           passed:
             (check.maxRetries === undefined
@@ -160,6 +228,8 @@ export function counters(
               : check.actual >= 1 && check.actual <= check.expected) &&
             !check.outOfOrder &&
             !check.failedRetry &&
+            !result?.failure &&
+            !result?.pending &&
             (check.minIntervalMs === undefined ||
               (check.shortestIntervalMs ?? 0) >= check.minIntervalMs),
           ...(check.actual < check.expected && mismatch ? { mismatch } : {}),

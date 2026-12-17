@@ -1,5 +1,5 @@
 import type { Transport } from "./Transport";
-import { Clock, Effect, Stream } from "effect";
+import { Clock, Effect, Exit, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   Decision,
@@ -7,10 +7,11 @@ import {
   HttpResponse,
   type Resolve,
   type Trace,
+  type Evidence,
   maxExplanations,
 } from "@stubd/core/engine";
 import type { makeHistory } from "./History";
-import { inspectBody, readBody } from "./RequestBody";
+import { evidence, inspectBody, readBody } from "./RequestBody";
 import { recordRequest } from "./RequestCapture";
 
 type Disconnect = NonNullable<Transport["Service"]["disconnect"]>;
@@ -52,7 +53,11 @@ export type ObserveRequest = (
   trace: Trace,
   status: number,
   arrival: bigint,
-) => void | (() => void);
+  headers: Evidence["headers"],
+) => void | {
+  ready: (() => void) | undefined;
+  inspect: ((body: Evidence) => void) | undefined;
+};
 export const httpAdapter = Effect.fnUntraced(function* (
   resolve: Resolve,
   history?: Effect.Success<typeof makeHistory>,
@@ -89,7 +94,21 @@ export const httpAdapter = Effect.fnUntraced(function* (
     }),
     Effect.catchTag("EngineClosed", () => Effect.succeed(empty(503))),
   );
-  const ready = observe?.(trace, response.fault ? 0 : response.status, arrival);
+  const check = observe?.(
+    trace,
+    response.fault ? 0 : response.status,
+    arrival,
+    headers,
+  );
+  const finishJson = check?.inspect;
+  if (finishJson)
+    yield* Effect.onExit(read, (exit) =>
+      Effect.sync(() =>
+        finishJson(
+          Exit.isSuccess(exit) ? evidence(exit.value) : { headers: {} },
+        ),
+      ),
+    );
   if (recording)
     yield* recordRequest(
       recording,
@@ -99,7 +118,7 @@ export const httpAdapter = Effect.fnUntraced(function* (
       read,
     );
   if (response.delayMs) yield* Effect.sleep(response.delayMs);
-  ready?.();
+  check?.ready?.();
   if ((response.fault || response.stream?.interrupt) && !disconnect)
     return HttpServerResponse.empty({ status: 501 });
   if (response.fault) disconnect?.(request, response.fault);

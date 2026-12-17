@@ -30,7 +30,7 @@ As a negative control, stop after the first attempt with a successful child exit
 
 ## Payment retry check
 
-Run the typed payments client from effect-idempotency against [the payment fixture](payment.stubd.json). Use its test payments API with the fetch client, set the base URL to `STUBD_URL` and call `IdempotencyClient.run` with the fixed synthetic key `order-42` and amount 5. Assert that the returned payment has ID `pay_1` and amount 5. The fixture returns the client's in-progress 409 before succeeding. Both attempts must carry the same quoted key and exact JSON. Change the key in the client to check that the report identifies the header without disclosing its value.
+Run the typed payments client from effect-idempotency against [the payment fixture](payment.stubd.json). Use its test payments API with the fetch client, set the base URL to `STUBD_URL` and call `IdempotencyClient.run` with a generated key and amount 5. Assert that the returned payment has ID `pay_1` and amount 5. The fixture returns the client's in-progress 409 before succeeding. Both attempts must carry the same quoted key and exact JSON. For a negative control, declare `let attempt = 0` before `IdempotencyClient.run` and send `++attempt === 1 ? key : crypto.randomUUID()` as the header value to check that the report identifies the header without disclosing its value.
 
 From this repository after building, set `PAYMENTS_REPO` to an effect-idempotency checkout with dependencies installed. This example uses the test API at revision `5e6cd01`.
 
@@ -44,7 +44,7 @@ fixture="$PWD/evals/payment.stubd.json"
     import { Effect } from "effect"
     import { FetchHttpClient } from "effect/http"
     import { HttpApiClient } from "effect/http-api"
-    import { IdempotencyClient, IdempotencyKey } from "./src/index.ts"
+    import { IdempotencyClient } from "./src/index.ts"
     import * as Payments from "./test/fixtures/Payments.ts"
 
     const program = Effect.gen(function* () {
@@ -52,7 +52,7 @@ fixture="$PWD/evals/payment.stubd.json"
       const result = yield* IdempotencyClient.run(key => client.payments.create({
         headers: { "x-user": "alice", "idempotency-key": key },
         payload: { amount: 5 }
-      }), { key: IdempotencyKey.IdempotencyKey.make("order-42") })
+      }))
       assert.deepEqual(result, { id: "pay_1", amount: 5 })
     })
     await Effect.runPromise(program.pipe(

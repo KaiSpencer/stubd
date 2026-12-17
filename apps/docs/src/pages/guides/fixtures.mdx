@@ -73,6 +73,26 @@ stubd: PASS unmatched requests: expected 0, received 0
 
 If a route falls short, stubd can show why it rejected a request for the same method and path. It checks up to five candidates per request and skips requests that satisfied another route’s expected count. For example, `Header mismatch: x-attempt` identifies the field without printing its value. This is a clue, not proof that the request was intended for this route.
 
+### Check retry headers and JSON
+
+To check a generated idempotency key and payment payload across retries, add this expectation to the payment route.
+
+```json
+{
+  "expect": {
+    "times": 2,
+    "sameHeaders": ["Idempotency-Key"],
+    "sameJson": true
+  }
+}
+```
+
+Each named header must be present on every match. Header names ignore case and values must match exactly. `sameJson` requires a readable JSON body with a JSON content type on every match. Object key order and whitespace can vary. Array order matters.
+
+Use `times` of at least 2 or `maxRetries` of at least 1. With `maxRetries`, a single valid request can pass. Every request that wins the route shares the first match’s baseline, so isolate independent payments. Checks work with capture off. A failure reports the attempt and reason in `consistencyFailure` without printing values. Use `clear` to start a fresh comparison.
+
+A live check fails with `pendingJson` while uploads are still being checked.
+
 ### Check retry timing
 
 Use `"expect": { "times": 2, "minIntervalMs": 1000 }` to require two matches at least one second apart. The interval must be a positive whole number of milliseconds and `times` must be at least two. With more attempts, every consecutive pair must meet the minimum.

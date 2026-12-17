@@ -50,6 +50,25 @@
                 "minLength": 1,
                 "description": "A named route must have matched before this route."
               },
+              "sameHeaders": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+                  }
+                ],
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+                },
+                "description": "Require these headers on every match with the same values as the first match."
+              },
+              "sameJson": {
+                "type": "boolean",
+                "description": "Require the same valid JSON body on every match, ignoring object key order."
+              },
               "backoffMs": {
                 "type": "array",
                 "prefixItems": [
@@ -93,6 +112,17 @@
                     },
                     {
                       "required": ["backoffMs"]
+                    },
+                    {
+                      "required": ["sameHeaders"]
+                    },
+                    {
+                      "required": ["sameJson"],
+                      "properties": {
+                        "sameJson": {
+                          "const": true
+                        }
+                      }
                     }
                   ]
                 },

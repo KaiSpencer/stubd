@@ -23,6 +23,18 @@ export function renderReport(report: RunReport) {
       const details =
         check._tag === "Route"
           ? [
+              check.pendingJson
+                ? "Pending JSON uploads: " + check.pendingJson
+                : "",
+              check.consistencyFailure
+                ? "Attempt " +
+                  check.consistencyFailure.attempt +
+                  ": " +
+                  check.consistencyFailure.reason +
+                  (check.consistencyFailure.header
+                    ? " " + check.consistencyFailure.header
+                    : "")
+                : "",
               check.after
                 ? "Required earlier route: " +
                   check.after +
