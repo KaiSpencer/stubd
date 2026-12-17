@@ -25,7 +25,7 @@ function workspace() {
     [Symbol.dispose]: () => rmSync(root, { recursive: true, force: true }),
   };
 }
-test("CLI and MCP share fixture operations, validation, revision conflicts and export", async () => {
+test("CLI and MCP validate and export the same fixture and reject a port conflict", async () => {
   using dir = workspace();
   const cli = shell({ STUBD_IDLE_MS: "60000" });
   await using _daemon = await ownDaemon(cli);
@@ -58,6 +58,26 @@ test("CLI and MCP share fixture operations, validation, revision conflicts and e
     expect(await cli.invoke(0, "export", target)).toEqual(
       toolSuccess(await agent.call("export", { port })),
     );
+    await cli.stop(port);
+    await closed(url);
+  } finally {
+    await agent.close();
+  }
+}, 15000);
+
+test("CLI rejects stale revisions, merges and resets a rule before MCP removes it", async () => {
+  using dir = workspace();
+  const cli = shell({ STUBD_IDLE_MS: "60000" });
+  await using _daemon = await ownDaemon(cli);
+  const agent = mcp(cli);
+  try {
+    await agent.initialize();
+    const data = fixture("hello {{params.id}}");
+    await Bun.write(dir.file, JSON.stringify(data));
+    const { port, url } = started(
+      toolSuccess(await agent.call("start", { fixture: data, port: 0 })),
+    );
+    const target = ":" + port;
     expect(
       toolSuccess(
         await agent.call("apply", { port, fixture: fixture("updated") }),
@@ -134,11 +154,11 @@ test("watch keeps the last valid fixture across broken edits, reloads a rename a
     await proc.exited;
   }
 }, 19000);
-test("run passes argv and URLs to an isolated child and preserves the exit code", async () => {
-  using dir = workspace();
-  await Bun.write(dir.file, JSON.stringify(fixture("ok")));
-  const cli = shell();
-  for (const code of [0, 7]) {
+for (const code of [0, 7])
+  test(`run passes argv and URLs to an isolated child and preserves exit code ${code}`, async () => {
+    using dir = workspace();
+    await Bun.write(dir.file, JSON.stringify(fixture("ok")));
+    const cli = shell();
     const result = await cli.run(
       "run",
       dir.file,
@@ -157,8 +177,7 @@ test("run passes argv and URLs to an isolated child and preserves the exit code"
     );
     expect(result.status, result.err).toBe(code);
     await closed(result.out.trim());
-  }
-}, 12000);
+  }, 12000);
 
 test("interrupting run closes the temporary HTTP listener and terminates the child", async () => {
   using dir = workspace();
@@ -185,9 +204,8 @@ test("interrupting run closes the temporary HTTP listener and terminates the chi
   }
 }, 19000);
 
-test("run checks winning routes, reports all failures privately and preserves child failures", async () => {
+async function runOrders(body: string, ...flags: string[]) {
   using dir = workspace();
-  const cli = shell();
   const route = { method: "POST", path: "/orders", response: { status: 404 } };
   await Bun.write(
     dir.file,
@@ -206,29 +224,34 @@ test("run checks winning routes, reports all failures privately and preserves ch
       ],
     }),
   );
-  const run = (body: string, ...flags: string[]) =>
-    cli.run(
-      "run",
-      dir.file,
-      ...flags,
-      "--",
-      "node",
-      "--input-type=module",
-      "-e",
-      `
+  return await shell().run(
+    "run",
+    dir.file,
+    ...flags,
+    "--",
+    "node",
+    "--input-type=module",
+    "-e",
+    `
     const url=process.env.STUBD_URL;
     console.log(url);
     const post=(id)=>fetch(url+"/orders",{method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({id})});
     ${body}`,
-    );
-  const pass = await run(
+  );
+}
+
+test("run checks the winning order route across retries", async () => {
+  const pass = await runOrders(
     "if((await post(42)).status!==503||(await post(42)).status!==201)throw Error()",
     "--strict",
   );
   expect(pass.status, pass.err).toBe(0);
   expect(pass.err).toContain("PASS POST create: expected 2, received 2");
   await closed(pass.out.trim());
-  const fail = await run(
+}, 15000);
+
+test("run reports all failed order checks without private values", async () => {
+  const fail = await runOrders(
     'await post(42); await post("private"); await fetch(url+"/private")',
     "--strict",
   );
@@ -244,39 +267,57 @@ test("run checks winning routes, reports all failures privately and preserves ch
   );
   expect(fail.err).not.toContain("private");
   await closed(fail.out.trim());
-  expect((await run("")).status).toBe(2);
-  expect((await run("process.exitCode=7")).status).toBe(7);
 }, 15000);
 
-test("run keeps counts after eviction and strict checks even without expectations", async () => {
+test("run fails when an expected order is missing", async () => {
+  expect((await runOrders("")).status).toBe(2);
+}, 15000);
+
+test("run preserves a child failure when an expected order is missing", async () => {
+  expect((await runOrders("process.exitCode=7")).status).toBe(7);
+}, 15000);
+
+async function runUnmatched(
+  data: ReturnType<typeof fixture>,
+  body: string,
+  ...flags: string[]
+) {
   using dir = workspace();
-  const cli = shell();
-  const run = (body: string, ...flags: string[]) =>
-    cli.run(
-      "run",
-      dir.file,
-      ...flags,
-      "--",
-      "node",
-      "--input-type=module",
-      "-e",
-      `
+  await Bun.write(dir.file, JSON.stringify(data));
+  return await shell().run(
+    "run",
+    dir.file,
+    ...flags,
+    "--",
+    "node",
+    "--input-type=module",
+    "-e",
+    `
     const url=process.env.STUBD_URL;
     await fetch(url+"/not/matched");
     ${body}`,
-    );
-  await Bun.write(dir.file, JSON.stringify(fixture("ok")));
-  expect((await run("")).status).toBe(0);
-  expect((await run("", "--strict")).status).toBe(2);
-  const route = fixture("ok").routes[0];
-  await Bun.write(
-    dir.file,
-    JSON.stringify({
-      version: 1,
-      routes: [{ ...route, expect: { times: 101 } }],
-    }),
   );
-  const result = await run(
+}
+
+for (const strict of [false, true]) {
+  test(`run handles unmatched requests without expectations (strict=${strict})`, async () => {
+    const result = await runUnmatched(
+      fixture("ok"),
+      "",
+      ...(strict ? ["--strict"] : []),
+    );
+    expect(result.status, result.err).toBe(strict ? 2 : 0);
+  }, 15000);
+}
+
+test("run keeps counts after eviction", async () => {
+  const data = fixture("ok");
+  const counted = {
+    ...data,
+    routes: data.routes.map((route) => ({ ...route, expect: { times: 101 } })),
+  };
+  const result = await runUnmatched(
+    counted,
     'for(let i=0;i<101;i++)await (await fetch(url+"/item")).text()',
     "--strict",
   );
@@ -287,9 +328,8 @@ test("run keeps counts after eviction and strict checks even without expectation
   );
 }, 15000);
 
-test("run emits one JSON report, separates child output and explains header mismatches without values", async () => {
+async function runJsonReport(value: string, code: number) {
   using dir = workspace();
-  const cli = shell();
   await Bun.write(
     dir.file,
     JSON.stringify({
@@ -306,29 +346,31 @@ test("run emits one JSON report, separates child output and explains header mism
       ],
     }),
   );
-  const run = (value: string, code: number) =>
-    cli.run(
-      "run",
-      dir.file,
-      "--strict",
-      "--format=json",
-      "--",
-      "node",
-      "--input-type=module",
-      "-e",
-      `
+  return await shell().run(
+    "run",
+    dir.file,
+    "--strict",
+    "--format=json",
+    "--",
+    "node",
+    "--input-type=module",
+    "-e",
+    `
     console.log("child stdout");
     console.error("child stderr");
     await fetch(process.env.STUBD_URL+"/items/private?token=private",{headers:{"X-Attempt":process.argv[1]}});
     process.exitCode=${code}`,
-      value,
-    );
-  const fail = await run("private", 0);
+    value,
+  );
+}
+
+test("run emits one JSON report, separates child output and explains header mismatches without values", async () => {
+  const fail = await runJsonReport("private", 0);
   expect(fail.status, fail.err).toBe(2);
   expect(fail.err).toContain("child stdout");
   expect(fail.err).toContain("child stderr");
   expect(fail.out).not.toContain("private");
-  const schema = await cli.invoke(0, "describe", "run");
+  const schema = await shell().invoke(0, "describe", "run");
   const validate = new Ajv2020().compile(
     Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(
       schema,
@@ -360,7 +402,10 @@ test("run emits one JSON report, separates child output and explains header mism
       },
     ],
   });
-  const pass = await run("configured-private", 0);
+}, 15000);
+
+test("run reports matching headers and no unmatched requests in JSON", async () => {
+  const pass = await runJsonReport("configured-private", 0);
   expect(pass.status, pass.err).toBe(0);
   expect(JSON.parse(pass.out)).toMatchObject({
     exitCode: 0,
@@ -369,7 +414,10 @@ test("run emits one JSON report, separates child output and explains header mism
       { passed: true, actual: 0 },
     ],
   });
-  const child = await run("private", 7);
+}, 15000);
+
+test("run reports a failing child exit code in JSON", async () => {
+  const child = await runJsonReport("private", 7);
   expect(child.status, child.err).toBe(7);
   expect(JSON.parse(child.out)).toMatchObject({
     childExitCode: 7,

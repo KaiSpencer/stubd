@@ -61,7 +61,7 @@
     "bench": "bun benchmarks/Smoke.ts",
     "docs": "bun run --cwd apps/docs dev",
     "docs:build": "turbo run check:docs",
-    "test:journeys": "bun test --concurrent --max-concurrency=4 ./tests/journeys",
+    "test:journeys": "bun test --concurrent --max-concurrency=2 ./tests/journeys",
     "test:release": "bash .github/scripts/test-release.sh && node --test .github/scripts/nightly-issues.test.cjs",
     "check:docs": "bun scripts/CheckDocs.ts"
   },

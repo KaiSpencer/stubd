@@ -56,7 +56,7 @@ export const journeys = (bin: string, extra: Record<string, string> = {}) =>
       "--preload",
       "./tests/e2e/Contract.ts",
       "--concurrent",
-      "--max-concurrency=4",
+      "--max-concurrency=2",
       "./tests/journeys",
     ],
     process.cwd(),

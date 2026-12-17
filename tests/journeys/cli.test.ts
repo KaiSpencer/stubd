@@ -172,6 +172,9 @@ test("JSON failures preserve issue paths, reject ambiguous URLs and omit payload
     throw new Error("Expected InvalidTarget");
   expect(result.issues[0]?.path).toEqual(["path"]);
   expect(JSON.stringify(result)).not.toContain("sensitive payload");
+});
+
+test("CLI rejects invalid request timeout configuration", async () => {
   const invalid = shell({ STUBD_REQUEST_MS: "-1" });
   expect(
     failure(await invalid.invoke(2, "stop", ":2222", "--format", "json")).code,
@@ -262,7 +265,7 @@ for (const args of [
   });
 }
 
-test("inspect and verify a session through the CLI", async () => {
+test("CLI inspects listeners and rules before and after shutdown", async () => {
   const cli = shell();
   const run = (...args: string[]) => cli.invoke(0, ...args, "--format", "json");
   expect(await run("list")).toMatchObject({ ports: [] });
@@ -273,42 +276,6 @@ test("inspect and verify a session through the CLI", async () => {
     expect(await run("rules", address)).toMatchObject({
       rules: [{ method: "GET", path: "/hello", status: 200 }],
     });
-    await run("capture", address, "on");
-    await fetch(url, { method: "POST", body: "test" });
-    expect(
-      await run("wait-for", address + "/hello", "--method", "POST"),
-    ).toMatchObject({ request: { body: "test", matched: false } });
-    expect(
-      await run("verify", address, "--matched", "false", "--times", "1"),
-    ).toMatchObject({ count: 1 });
-    expect(
-      await cli.invoke(
-        2,
-        "verify",
-        address,
-        "--times",
-        "0",
-        "--format",
-        "json",
-      ),
-    ).toMatchObject({ code: "VERIFICATION_FAILED", actual: 1 });
-    expect(
-      await cli.invoke(
-        2,
-        "wait-for",
-        address + "/missing",
-        "--timeout-ms",
-        "10",
-        "--format",
-        "json",
-      ),
-    ).toMatchObject({ code: "WAIT_TIMEOUT" });
-    await run("capture", address, "off");
-    expect(await run("clear", address)).toMatchObject({ count: 1 });
-    expect(await run("requests", address)).toMatchObject({
-      requests: [],
-      capturing: false,
-    });
     expect(await (await fetch(url)).text()).toBe("ok");
   } finally {
     await cli.stop(port);
@@ -317,6 +284,60 @@ test("inspect and verify a session through the CLI", async () => {
   expect(
     await cli.invoke(2, "requests", address, "--format", "json"),
   ).toMatchObject({ code: "SERVER_CLOSED" });
+}, 20000);
+
+test("CLI captures an unmatched request and clears history without removing rules", async () => {
+  const cli = shell({ STUBD_IDLE_MS: "60000" });
+  await using _daemon = await ownDaemon(cli);
+  const run = (...args: string[]) => cli.invoke(0, ...args, "--format", "json");
+  const { url, port } = await cli.get(0, "/hello", "ok");
+  const address = ":" + port;
+  await run("capture", address, "on");
+  await fetch(url, { method: "POST", body: "test" });
+  expect(
+    await run("wait-for", address + "/hello", "--method", "POST"),
+  ).toMatchObject({ request: { body: "test", matched: false } });
+  await run("capture", address, "off");
+  expect(await run("clear", address)).toMatchObject({ count: 1 });
+  expect(await run("requests", address)).toMatchObject({
+    requests: [],
+    capturing: false,
+  });
+  expect(await (await fetch(url)).text()).toBe("ok");
+}, 20000);
+
+test("CLI verifies unmatched counts and times out waiting for a missing request", async () => {
+  const cli = shell({ STUBD_IDLE_MS: "60000" });
+  await using _daemon = await ownDaemon(cli);
+  const { url, port } = await cli.get(0, "/hello", "ok");
+  const address = ":" + port;
+  await fetch(url, { method: "POST", body: "test" });
+  expect(
+    await cli.invoke(
+      0,
+      "verify",
+      address,
+      "--matched",
+      "false",
+      "--times",
+      "1",
+      "--format=json",
+    ),
+  ).toMatchObject({ count: 1 });
+  expect(
+    await cli.invoke(2, "verify", address, "--times", "0", "--format", "json"),
+  ).toMatchObject({ code: "VERIFICATION_FAILED", actual: 1 });
+  expect(
+    await cli.invoke(
+      2,
+      "wait-for",
+      address + "/missing",
+      "--timeout-ms",
+      "10",
+      "--format",
+      "json",
+    ),
+  ).toMatchObject({ code: "WAIT_TIMEOUT" });
 }, 20000);
 
 test("CLI selects a payment rule, verifies it without capture and explains a miss", async () => {
@@ -412,48 +433,51 @@ test("ephemeral CLI listener expires after its registering process exits", async
   throw new Error("listener remained active");
 }, 20000);
 
-test("CLI help and validation use distinct output channels", async () => {
+test("CLI help goes to stdout", async () => {
   const { run } = shell();
   const help = await run("get", "--help");
   expect(help).toMatchObject({ status: 0, err: "" });
   expect(help.out).toContain("stubd get");
   expect(help.out).toContain("--match-json-exact");
   expect(help.out).toContain("--then");
-  expect(await run("get", "--help", "--format=json")).toEqual({
+});
+test("CLI suppresses help in JSON mode", async () => {
+  expect(await shell().run("get", "--help", "--format=json")).toEqual({
     status: 0,
     out: "",
     err: "",
   });
-  expect(await run("get", ":0")).toEqual({
+});
+test("CLI validation goes to stderr", async () => {
+  expect(await shell().run("get", ":0")).toEqual({
     status: 2,
     out: "",
     err: "Specify --text, --json or --status for an empty response. Run stubd --help\n",
   });
 });
 
-test("CLI reports conflicting filters and malformed sequences without values", async () => {
-  const { invoke } = shell();
-  for (const [field, ...args] of [
-    [
-      "matched",
-      "requests",
-      ":2222",
-      "--matched",
-      "true",
-      "--unmatched",
-      "--query",
-      "q=private",
-    ],
-    ["next", "get", ":0", "--status", "503", "--then", "{private"],
-  ] as const) {
-    const result = await invoke(2, ...args, "--format=json");
+for (const [field, ...args] of [
+  [
+    "matched",
+    "requests",
+    ":2222",
+    "--matched",
+    "true",
+    "--unmatched",
+    "--query",
+    "q=private",
+  ],
+  ["next", "get", ":0", "--status", "503", "--then", "{private"],
+] as const) {
+  test(`CLI reports invalid ${field} without values`, async () => {
+    const result = await shell().invoke(2, ...args, "--format=json");
     expect(result).toMatchObject({
       code: "INVALID_TARGET",
       issues: [{ path: [field] }],
     });
     expect(JSON.stringify(result)).not.toContain("private");
-  }
-});
+  });
+}
 
 test("CLI text output identifies the listener across commands", async () => {
   const cli = shell({ STUBD_IDLE_MS: "60000" });
