@@ -22,25 +22,33 @@ jobs:
       - run: bun audit --audit-level=high
 
   compatibility:
-    name: ${{ matrix.label }}
+    name: ${{ matrix.runtime.label }}${{ matrix.suite.suffix }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
+        runtime:
           - { node: '24', bun: pinned, label: Test Node 24 }
           - { node: '26', bun: canary, label: Test latest Bun canary }
+        # Keep the original incident names for the source journeys.
+        suite:
+          - suffix: ''
+            tasks: test:journeys
+          - suffix: ' (checks)'
+            tasks: format:check lint:check check:effect check:types test:unit test:formal test:release check:docs
+          - suffix: ' (packages)'
+            tasks: test:artifacts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          cache-scope: consumer-downloads
-          node: ${{ matrix.node }}
-          bun: ${{ matrix.bun }}
-      - run: bun run verify
+          cache-scope: ${{ matrix.suite.tasks == 'test:artifacts' && 'consumer-downloads' || 'workspace-downloads' }}
+          node: ${{ matrix.runtime.node }}
+          bun: ${{ matrix.runtime.bun }}
+      - run: bun run turbo run ${{ matrix.suite.tasks }}
 
   formal:
     name: Extended formal verification

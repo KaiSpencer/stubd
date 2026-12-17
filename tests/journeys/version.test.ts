@@ -25,17 +25,20 @@ const expected = tarball
   : version;
 const targets = select(process.env["STUBD_VIA"] ?? "all");
 
-if (targets.includes("cli"))
-  test("CLI and describe report the package version", async () => {
+if (targets.includes("cli")) {
+  test("CLI reports the package version", async () => {
     expect(expected).toBe(version);
     const cli = shell();
     const { status, out, err } = await cli.run("--version");
     expect(status, err).toBe(0);
     expect(out.trim()).toBe("stubd v" + expected);
-    expect(await cli.invoke(0, "describe")).toMatchObject({
+  });
+  test("describe reports the package version", async () => {
+    expect(await shell().invoke(0, "describe")).toMatchObject({
       version: expected,
     });
   });
+}
 
 if (targets.includes("mcp"))
   test("MCP initialization reports the package version", async () => {

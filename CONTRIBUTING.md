@@ -96,7 +96,12 @@ if any job fails, is cancelled or is skipped. Reproduce the full suite with
 | Package and consumer tests | `bun run turbo run test:artifacts` |
 | Documentation | `bun run docs:build` |
 
-Keep the tasks in the Verify workflow aligned with the root `verify` script.
+Keep the tasks in both Verify and Maintenance aligned with the root `verify` script.
+Source and packaged journey runs each allow two concurrent tests. Each can
+launch multiple CLI, daemon and child processes. Keep independent invocations
+in separate tests so they have separate deadlines. Keep commands that depend
+on the same listener or history together.
+
 The package job runs the SDK and integration suites in two Bun test workers,
 each running up to two cases concurrently. Effect scopes own the temporary
 projects and child processes. SDK cases share one installation acquired in
@@ -120,8 +125,18 @@ use fresh runners without this task cache.
 Main pushes check for pending changesets and package version bumps. Release
 candidates run `bun run build:local` and `bun run test:artifacts` before staging
 the tested tarball. Nightly maintenance runs the dependency audit and verifies
-Node 24 and the latest Bun canary separately. The Benchmarks workflow runs
-the full comparison nightly.
+Node 24 and the latest Bun canary separately. For each runtime, three fresh
+runners split the same tasks as `bun run verify`:
+
+| Nightly job | Local command with the matching runtime |
+| --- | --- |
+| Original runtime name (source journeys) | `bun run test:journeys` |
+| (checks) | `bun run turbo run format:check lint:check check:effect check:types test:unit test:formal test:release check:docs` |
+| (packages) | `bun run turbo run test:artifacts` |
+
+The source journeys keep their original job names for incident tracking.
+Running them separately prevents competition with the packaged CLI journeys.
+The Benchmarks workflow runs the full comparison nightly.
 
 Scheduled Maintenance and Benchmarks runs open one issue per failing job,
 update it on repeated failures and close it after recovery. Pull requests,
