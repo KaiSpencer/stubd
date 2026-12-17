@@ -26,7 +26,9 @@ const insensitive = (names: readonly string[]) =>
   ")$";
 const blockedPattern = insensitive(reserved);
 export const HeaderName = S.String.check(
-  S.isPattern(new RegExp(namePattern, "u")),
+  S.isPattern(new RegExp(namePattern, "u"), {
+    toJsonSchema: () => [{ pattern: namePattern }, true],
+  }),
 );
 const validName = S.is(HeaderName);
 export const HeaderValue = S.String.check(

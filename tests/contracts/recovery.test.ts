@@ -108,7 +108,7 @@ testEffect(
       checks.register(1, "r2");
       return {
         hit: (ruleId = "r2") =>
-          checks.observe({ ruleId, explanations: [] }, 200),
+          checks.observe({ ruleId, explanations: [] }, 200).ready,
         result: () => checks.report(0).checks[0],
       };
     }
@@ -154,6 +154,12 @@ test("fixture schema and decoder agree on delivery modes and retry bounds", () =
     [{ response: { status: 204, stream: { chunks: ["x"] } } }, false],
     [{ response: { stream: { chunks: [] } } }, false],
     [{ expect: { maxRetries: 0 } }, true],
+    [{ expect: { times: 2, sameHeaders: ["X-Key"], sameJson: true } }, true],
+    [{ expect: { times: 2, sameHeaders: [] } }, false],
+    [{ expect: { times: 2, sameHeaders: ["x", "bad name"] } }, false],
+    [{ expect: { times: 1, sameHeaders: ["x"] } }, false],
+    [{ expect: { maxRetries: 0, sameJson: true } }, false],
+    [{ expect: { times: 1, sameJson: false } }, true],
     [{ expect: { times: 1, maxRetries: 0 } }, false],
     [{ expect: { times: 2, backoffMs: [0] } }, false],
   ] as const) {
@@ -280,5 +286,106 @@ testEffect(
     const stream = yield* send();
     if (!stream) return yield* Effect.die("Expected a stream");
     expect(yield* Effect.promise(() => stream.text())).toBe("data: hello\n\n");
+  }),
+);
+
+test("retry checks compare live requests and clear their baseline with the check window", async () => {
+  await using api = await stub({
+    fixture: {
+      version: 1,
+      routes: [
+        {
+          method: "POST",
+          path: "/payments",
+          response: { status: 201 },
+          expect: {
+            maxRetries: 3,
+            sameHeaders: ["Idempotency-Key", "X-User"],
+            sameJson: true,
+          },
+        },
+      ],
+    },
+  });
+  const send = async (body: string, key?: string) => {
+    const response = await fetch(api.url + "/payments", {
+      method: "POST",
+      headers: {
+        "content-type": "application/problem+json",
+        "x-user": "alice",
+        ...(key ? { "idempotency-key": key } : {}),
+      },
+      body,
+    });
+    expect(response.status).toBe(201);
+  };
+  const original = '{"secret":[1,2],"a":null}';
+  await send(original, "private-key");
+  await send('{"a":null,"secret":[1,2]}', "private-key");
+  expect((await api.check()).exitCode).toBe(0);
+  await send('{"secret":[2,1],"a":null}', "private-key");
+  await send(original, "private-key");
+  const report = await api.check();
+  expect(report).toMatchObject({
+    exitCode: 2,
+    checks: [
+      { actual: 4, consistencyFailure: { attempt: 3, reason: "Changed JSON" } },
+    ],
+  });
+  expect(JSON.stringify(report)).not.toMatch(/secret|private-key/);
+  await api.clear();
+  await send("null", "new-key");
+  await send("null", "new-key");
+  expect((await api.check()).exitCode).toBe(0);
+  await send("null");
+  expect((await api.check()).checks[0]).toMatchObject({
+    consistencyFailure: {
+      attempt: 3,
+      reason: "Missing header",
+      header: "Idempotency-Key",
+    },
+  });
+  await api.clear();
+  await send("invalid", "new-key");
+  expect((await api.check()).checks[0]).toMatchObject({
+    passed: false,
+    consistencyFailure: { attempt: 1, reason: "Invalid or unavailable JSON" },
+  });
+});
+
+testEffect(
+  "JSON comparisons preserve decision order when uploads finish in reverse",
+  TestClock.layer(),
+  Effect.gen(function* () {
+    const checks = counters(
+      Fixture.decode({
+        version: 1,
+        routes: [
+          {
+            ...stock,
+            method: "POST",
+            expect: { times: 2, sameJson: true },
+          },
+        ],
+      }),
+      false,
+      yield* Clock.Clock,
+    );
+    checks.register(0, "r1");
+    const hit = () =>
+      checks.observe({ ruleId: "r1", explanations: [] }, 200).inspect;
+    const first = hit();
+    const second = hit();
+    second?.({ headers: {}, bodyKnown: true, json: 2 });
+    expect(checks.report(0).checks[0]).toMatchObject({
+      passed: false,
+      pendingJson: 1,
+      actual: 2,
+    });
+    first?.({ headers: {}, bodyKnown: true, json: 1 });
+    expect(checks.report(0).checks[0]).toMatchObject({
+      passed: false,
+      consistencyFailure: { attempt: 2, reason: "Changed JSON" },
+    });
   }),
 );

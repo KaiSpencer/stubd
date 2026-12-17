@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { Deferred, Effect, Fiber, Stream } from "effect";
+import { Clock, Deferred, Effect, Fiber, Stream } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { TestClock } from "effect/testing";
-import { stub } from "stubd";
+import { Fixture, stub } from "stubd";
+import { counters } from "../../packages/core/src";
 import { Decision, type Resolve } from "../../packages/core/src/Engine";
 import { makeHistory } from "../../packages/runtime/src/History";
 import { httpAdapter } from "../../packages/runtime/src/HttpAdapter";
@@ -241,5 +242,54 @@ testEffect(
     yield* Fiber.join(pending);
     expect(counts).toEqual([1, 0]);
     expect((yield* history.requests()).requests).toHaveLength(0);
+  }),
+);
+
+testEffect(
+  "an interrupted JSON comparison fails without leaving a pending upload",
+  TestClock.layer(),
+  Effect.gen(function* () {
+    const checks = counters(
+      Fixture.decode({
+        version: 1,
+        routes: [
+          {
+            method: "POST",
+            path: "/",
+            response: { status: 201 },
+            expect: { maxRetries: 1, sameJson: true },
+          },
+        ],
+      }),
+      false,
+      yield* Clock.Clock,
+    );
+    checks.register(0, "r1");
+    const opened = yield* Deferred.make<void>();
+    const request = HttpServerRequest.fromWeb(
+      new Request("http://localhost/", { method: "POST" }),
+    );
+    Object.defineProperty(request, "stream", {
+      value: Stream.fromEffect(
+        Deferred.succeed(opened, undefined).pipe(Effect.andThen(Effect.never)),
+      ),
+    });
+    const resolve: Resolve = (_, __, trace) => {
+      if (trace) trace.ruleId = "r1";
+      return Effect.succeed(miss);
+    };
+    const fiber = yield* Effect.forkChild(
+      httpAdapter(resolve, undefined, () => checks.observe).pipe(
+        Effect.provideService(HttpServerRequest.HttpServerRequest, request),
+      ),
+    );
+    yield* Deferred.await(opened);
+    yield* Fiber.interrupt(fiber);
+    const result = checks.report(0).checks[0];
+    expect(result).not.toHaveProperty("pendingJson");
+    expect(result).toMatchObject({
+      passed: false,
+      consistencyFailure: { attempt: 1, reason: "Invalid or unavailable JSON" },
+    });
   }),
 );
